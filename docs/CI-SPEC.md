@@ -9,7 +9,7 @@ This document is the contract: if the workflow and this spec disagree, fix the w
 | Merge | Must pass | Enforced by |
 |---|---|---|
 | feature branch → `dev-rc` | `build`, `lint`, `unit-tests` | ruleset `dev-rc-hard-rules` (`.github/rulesets/dev-rc.json`) |
-| `dev-rc` → `main` (release PR) | `build`, `lint`, `unit-tests`, `e2e`, branch up to date | ruleset `main-hard-rules` (`.github/rulesets/main.json`) |
+| `dev-rc` → `main` (release PR) | `build`, `lint`, `unit-tests`, `e2e`, `contract-drift`, branch up to date | ruleset `main-hard-rules` (`.github/rulesets/main.json`) |
 | tag `v*` on `main` | tag = `version.properties`, unit tests, signed build | `release.yml` |
 
 Job names are the required status-check contexts. Renaming a job means editing the ruleset JSON and re-applying it.
@@ -22,6 +22,9 @@ Job names are the required status-check contexts. Renaming a job means editing t
 | PR into `main` | run | run | run | **run (required)** |
 | push to `dev-rc` (after a merge) | run | run | run | run (early signal, not a gate) |
 | `workflow_dispatch` | run | run | run | optional input `run_e2e` |
+
+`contract-drift` has its own workflow (`contract-drift.yml`): it runs on PRs into `dev-rc` and `main`, on pushes to
+`dev-rc`, daily on a schedule, and on dispatch.
 
 Runner: `ubuntu-latest`, Temurin JDK 17, `gradle/actions/setup-gradle` (build cache). Concurrency: one run per PR /
 ref, older runs cancelled.
@@ -62,6 +65,18 @@ ref, older runs cancelled.
   - **Build-logic tests**: version validation (`verifyVersion`), tracked-secrets check, release-script checks.
 - Rule: a story's unit tests are written first (TDD) and arrive in the same PR as the code.
 - Artifacts: test reports, JUnit XML, Roborazzi diffs.
+
+### `contract-drift` — vendored contract vs quire `main` (`contract-drift.yml`)
+
+- Compares `app/src/test/resources/contract/CONTRACT_SHA` with the sha256 of `INDEX.json` on quire `main`, fetched
+  uncached from the GitHub contents API with the workflow token. It also runs the `sync-contract.sh` self-test and
+  checks that the vendored `INDEX.json` still matches `CONTRACT_SHA`.
+- On drift it fails and prints the contract version change plus added, removed and changed files (also in the job
+  summary). Fix: run `scripts/sync-contract.sh main`, resolve any `ContractStrictDecodeTest` failure, open a re-vendor PR.
+- Network failures: each fetch is retried 4 times, and the fetch step makes 3 attempts. If INDEX.json still cannot be
+  fetched, the job fails with a message saying it is a network or server problem, not drift. It never passes silently.
+- Required on `main` only. It is not required on `dev-rc`, so a quire change does not freeze unrelated PRs; the daily
+  run on `dev-rc` is the alarm.
 
 ### `e2e` — instrumented tests on an emulator
 - Command: `./gradlew connectedDebugAndroidTest`, run by `reactivecircus/android-emulator-runner@v2`.

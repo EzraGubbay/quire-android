@@ -1,0 +1,68 @@
+# Contract drift: is the vendored mobile v1 contract still what quire main serves? (spec: docs/CI-SPEC.md)
+# The job name `contract-drift` is a required status check on main (.github/rulesets/main.json); do not rename it.
+# No path filters on purpose: a required check must report on every pull request.
+name: Contract drift
+
+on:
+  pull_request:
+    branches: [dev-rc, main]
+  push:
+    branches: [dev-rc]
+  schedule:
+    - cron: '23 5 * * *' # daily; scheduled runs use the default branch (dev-rc)
+  workflow_dispatch:
+
+concurrency:
+  group: contract-drift-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  contract-drift:
+    name: contract-drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VENDORED: app/src/test/resources/contract
+      INDEX_API: https://api.github.com/repos/EzraGubbay/quire/contents/docs/api/fixtures/mobile-v1/INDEX.json?ref=main
+    steps:
+      - uses: actions/checkout@v4
+      - name: sync-contract.sh self-test
+        run: bash scripts/sync-contract-test.sh
+      - name: Vendored INDEX.json matches CONTRACT_SHA
+        run: |
+          got="$(sha256sum "$VENDORED/mobile-v1/INDEX.json" | cut -d' ' -f1)"
+          [ "$got" = "$(cat "$VENDORED/CONTRACT_SHA")" ] || { echo "::error::CONTRACT_SHA does not match the vendored INDEX.json. Never hand-edit; run scripts/sync-contract.sh."; exit 1; }
+      - name: Fetch INDEX.json from quire main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/INDEX.main.json"
+          for attempt in 1 2 3; do
+            if curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 10 --max-time 30 \
+                 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw' \
+                 -o "$out" "$INDEX_API" \
+               && jq -e '(.contractVersion|type=="string") and (.files|type=="object")' "$out" >/dev/null; then
+              exit 0
+            fi
+            echo "::warning::Fetching INDEX.json from quire main failed (attempt $attempt of 3)."
+            [ "$attempt" = 3 ] || sleep 30
+          done
+          echo "::error::Could not fetch a valid INDEX.json from quire main. This is a network or server problem, not contract drift. Re-run this job."
+          exit 1
+      - name: Compare with CONTRACT_SHA
+        run: |
+          main="$RUNNER_TEMP/INDEX.main.json"; vend="$VENDORED/mobile-v1/INDEX.json"
+          [ "$(sha256sum "$main" | cut -d' ' -f1)" = "$(cat "$VENDORED/CONTRACT_SHA")" ] && { echo "No drift: vendored contract equals quire main."; exit 0; }
+          report="$(jq -rn --slurpfile v "$vend" --slurpfile m "$main" '
+            ($v[0].files) as $a | ($m[0].files) as $b |
+            "contractVersion: \($v[0].contractVersion) (vendored) -> \($m[0].contractVersion) (quire main)",
+            "spec changed: \($v[0].generatedFrom != $m[0].generatedFrom)",
+            ($b | keys[] | select($a[.] == null) | "added:   \(.)"),
+            ($a | keys[] | select($b[.] == null) | "removed: \(.)"),
+            ($b | keys[] | select($a[.] != null and $a[.] != $b[.]) | "changed: \(.)")')"
+          echo "$report"; { echo '### Contract drift'; echo '```'; echo "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Contract drift: quire main has moved past the vendored fixtures. Run scripts/sync-contract.sh main, fix any strict-decode failures, and open a re-vendor PR."
+          exit 1
