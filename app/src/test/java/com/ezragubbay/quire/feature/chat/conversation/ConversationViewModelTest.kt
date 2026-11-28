@@ -160,13 +160,12 @@ class ConversationViewModelTest {
                 vm.state.value.bubbles
                     .map { it.text },
             )
-            vm.send("Next")
-            advanceUntilIdle()
+            // A later live failure re-asks "Q": proves the history retry recorded it as the last question.
             source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "m", retryable = true))
             advanceUntilIdle()
             vm.retry()
             advanceUntilIdle()
-            assertEquals(listOf("Q", "Next", "Next"), source.asked)
+            assertEquals(listOf("Q", "Q"), source.asked)
         }
 
     @Test
