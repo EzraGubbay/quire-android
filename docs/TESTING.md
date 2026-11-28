@@ -59,7 +59,7 @@ listed in `docs/e2e/` (one file per epic, `E<n>.md`).
   needs and can never rely on what an earlier test left behind.
 - A debug-only network security config permits cleartext to `localhost`/`127.0.0.1` so the app can reach the mock server.
 - Contract-shaped fixtures for network unit tests live in `app/src/test/resources/contract/mobile-v1/` (vendored; never
-  hand-edit).
+  hand-edit; refresh with `scripts/sync-contract.sh <quire-ref>`).
 
 ## Epic e2e specs and `@Ignore`
 
