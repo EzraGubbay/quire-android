@@ -23,7 +23,10 @@ data class CitationDto(
     val pageNo: Int? = null,
 )
 
-/** `ChatMessage`: [role] is `user` or `assistant`; [error] is a persisted failure note, if any. */
+/**
+ * `ChatMessage`: [role] is `user` or `assistant`. [error] is a persisted failure note, if any; [failure] is its
+ * structured form (contract 1.3.0+), null exactly when [error] is, and absent from older servers.
+ */
 @Serializable
 data class ChatMessageDto(
     val id: String,
@@ -31,7 +34,19 @@ data class ChatMessageDto(
     val content: String,
     val citations: List<CitationDto> = emptyList(),
     val error: String? = null,
+    val failure: MessageFailureDto? = null,
     val createdAt: String,
+)
+
+/**
+ * Why a persisted assistant answer failed: the `error` event that ended the turn. [kind] is an open hint.
+ */
+@Serializable
+data class MessageFailureDto(
+    val code: String,
+    val message: String,
+    val retryable: Boolean? = null,
+    val kind: String? = null,
 )
 
 @Serializable

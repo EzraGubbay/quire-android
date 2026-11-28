@@ -244,7 +244,7 @@ class ContractStrictDecodeTest {
                 "user" to setOf("type", "message"),
                 "delta" to setOf("type", "text"),
                 "done" to setOf("type", "message"),
-                "error" to setOf("type", "code", "message", "kind"),
+                "error" to setOf("type", "code", "message", "kind", "retryable"),
             )
 
         val PUSH_KEYS =
