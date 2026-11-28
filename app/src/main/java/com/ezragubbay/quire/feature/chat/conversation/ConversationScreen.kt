@@ -183,7 +183,13 @@ private fun MessageList(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(bubbles, key = { index, _ -> index }) { index, bubble ->
-                BubbleView(index, bubble, state.streaming && index == bubbles.lastIndex, onOpenCitation)
+                BubbleView(
+                    index,
+                    bubble,
+                    state.streaming && index == bubbles.lastIndex,
+                    onOpenCitation,
+                    onRetry.takeIf { index == bubbles.lastIndex && state.historyRetryable },
+                )
             }
             if (state.error != null) {
                 item(key = "error") {
@@ -254,6 +260,7 @@ private fun BubbleView(
     bubble: Bubble,
     streaming: Boolean,
     onOpenCitation: (CitationDto) -> Unit,
+    onRetry: (() -> Unit)?,
 ) {
     val isUser = bubble.role == Role.User
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
@@ -274,18 +281,23 @@ private fun BubbleView(
                 if (isUser) {
                     SelectionContainer { Text(bubble.text, style = MaterialTheme.typography.bodyLarge) }
                 } else {
-                    AnswerBody(bubble.text, settled = !streaming, bubble.citations, onOpenCitation)
-                    AnswerCitations(bubble.citations, onOpenCitation)
-                    if (bubble.stopped) {
-                        Text(
-                            stringResource(R.string.conversation_stopped),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.testTag("message-stopped-$index"),
-                        )
+                    if (bubble.failure == null || bubble.text.isNotBlank()) {
+                        AnswerBody(bubble.text, settled = !streaming, bubble.citations, onOpenCitation)
+                        AnswerCitations(bubble.citations, onOpenCitation)
+                        if (bubble.stopped) {
+                            Text(
+                                stringResource(R.string.conversation_stopped),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.testTag("message-stopped-$index"),
+                            )
+                        }
+                        val clipboard = LocalClipboardManager.current
+                        val copy = stringResource(R.string.conversation_copy)
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(bubble.text)) }) { Text(copy) }
                     }
-                    val clipboard = LocalClipboardManager.current
-                    val copy = stringResource(R.string.conversation_copy)
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(bubble.text)) }) { Text(copy) }
+                    if (bubble.failure != null) {
+                        ChatErrorRow(bubble.failure, onRetry, textTag = "message-error-$index")
+                    }
                 }
             }
         }

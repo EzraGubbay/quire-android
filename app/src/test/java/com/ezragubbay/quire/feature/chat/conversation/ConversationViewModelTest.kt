@@ -5,6 +5,7 @@ import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.core.network.ChatEvent
 import com.ezragubbay.quire.core.network.ChatMessageDto
 import com.ezragubbay.quire.core.network.ErrorCode
+import com.ezragubbay.quire.core.network.MessageFailureDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -65,7 +66,16 @@ class ConversationViewModelTest {
         id: String,
         role: String,
         content: String,
-    ) = ChatMessageDto(id = id, role = role, content = content, createdAt = "2026-01-01T00:00:00Z")
+        error: String? = null,
+        failure: MessageFailureDto? = null,
+    ) = ChatMessageDto(
+        id = id,
+        role = role,
+        content = content,
+        error = error,
+        failure = failure,
+        createdAt = "2026-01-01T00:00:00Z",
+    )
 
     private fun vm(source: FakeSource) =
         ConversationViewModel(SavedStateHandle(mapOf("courseSlug" to "c", "threadId" to "t")), source)
@@ -79,6 +89,126 @@ class ConversationViewModelTest {
             assertEquals(listOf("hi", "yo"), s.bubbles.map { it.text })
             assertEquals(listOf(Role.User, Role.Assistant), s.bubbles.map { it.role })
             assertFalse(s.historyFailed)
+            assertNull(s.bubbles[1].failure)
+        }
+
+    @Test
+    fun historyFailure_mapsServerFailureAndRetryable() =
+        runTest(dispatcher) {
+            val failure = MessageFailureDto("rate_limited", "m", false, "budget")
+            val vm =
+                vm(
+                    FakeSource(
+                        ApiResult.Success(
+                            listOf(msg("1", "user", "Q"), msg("2", "assistant", "", error = "m", failure = failure)),
+                        ),
+                    ),
+                )
+            advanceUntilIdle()
+            val b = vm.state.value.bubbles[1]
+            assertEquals(ChatFailure.Budget, b.failure)
+            assertFalse(b.retryable)
+            assertFalse(vm.state.value.historyRetryable)
+        }
+
+    @Test
+    fun historyFailure_legacyRows() =
+        runTest(dispatcher) {
+            val rows =
+                listOf(
+                    msg("1", "assistant", "", error = "boom"),
+                    msg("2", "assistant", "", error = "m", failure = MessageFailureDto("internal", "m", null, null)),
+                    msg(
+                        "3",
+                        "assistant",
+                        "",
+                        error = "m",
+                        failure = MessageFailureDto("rate_limited", "m", null, "budget"),
+                    ),
+                )
+            val vm = vm(FakeSource(ApiResult.Success(rows)))
+            advanceUntilIdle()
+            val b = vm.state.value.bubbles
+            assertEquals(listOf(ChatFailure.Provider, ChatFailure.Provider, ChatFailure.Budget), b.map { it.failure })
+            assertEquals(listOf(true, true, false), b.map { it.retryable })
+        }
+
+    private fun failedInternal() =
+        msg("2", "assistant", "", error = "m", failure = MessageFailureDto("internal", "m", true, null))
+
+    @Test
+    fun historyRetry_reasksPrecedingQuestion_dropsFailedBubble() =
+        runTest(dispatcher) {
+            val source = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), failedInternal())))
+            val vm = vm(source)
+            advanceUntilIdle()
+            assertTrue(vm.state.value.historyRetryable)
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(listOf("Q"), source.asked)
+            assertEquals(
+                listOf("Q"),
+                vm.state.value.bubbles
+                    .map { it.text },
+            )
+            assertTrue(vm.state.value.streaming)
+            source.stream.emit(ChatEvent.Delta("ok"))
+            source.stream.emit(ChatEvent.Done(msg("a", "assistant", "ok!")))
+            advanceUntilIdle()
+            assertEquals(
+                listOf("Q", "ok!"),
+                vm.state.value.bubbles
+                    .map { it.text },
+            )
+            vm.send("Next")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "m", retryable = true))
+            advanceUntilIdle()
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(listOf("Q", "Next", "Next"), source.asked)
+        }
+
+    @Test
+    fun historyRetry_onlyLastAndRetryableAndOnline() =
+        runTest(dispatcher) {
+            val notLast =
+                listOf(msg("1", "user", "Q"), failedInternal(), msg("3", "user", "R"), msg("4", "assistant", "ok"))
+            val s1 = FakeSource(ApiResult.Success(notLast))
+            val vm1 = vm(s1)
+            advanceUntilIdle()
+            vm1.retry()
+            advanceUntilIdle()
+            assertTrue(s1.asked.isEmpty())
+
+            val terminal =
+                msg(
+                    "2",
+                    "assistant",
+                    "",
+                    error = "m",
+                    failure = MessageFailureDto("rate_limited", "m", false, "budget"),
+                )
+            val s2 = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), terminal)))
+            val vm2 = vm(s2)
+            advanceUntilIdle()
+            vm2.retry()
+            advanceUntilIdle()
+            assertTrue(s2.asked.isEmpty())
+
+            val s3 = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), failedInternal())))
+            val vm3 = vm(s3)
+            advanceUntilIdle()
+            s3.reachable.value = false
+            advanceUntilIdle()
+            vm3.retry()
+            advanceUntilIdle()
+            assertTrue(s3.asked.isEmpty())
+            s3.reachable.value = true
+            advanceUntilIdle()
+            vm3.send("Live")
+            advanceUntilIdle()
+            assertFalse(vm3.state.value.historyRetryable)
         }
 
     @Test

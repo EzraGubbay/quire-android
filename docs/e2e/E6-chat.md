@@ -92,6 +92,7 @@ therefore keys off the error event's **`kind`**, not its `code`: a "budget reach
 | `sources-row` | The Sources row under an answer |
 | `source-row-{n}` | A cited source entry (title + page) in the Sources row; tappable when the source is a document |
 | `chat-error` | An error state in the conversation (plain-words message) |
+| `message-error-{i}` | The error of a failed answer loaded from history (bubble `{i}`); Retry (`action-retry`) only on the last message when retryable |
 | `action-retry` | Retry a failure the server marked `retryable`; **absent otherwise** (keyed off `retryable`, never `code` or `kind`) |
 | `action-ask-about-doc` | Viewer top-bar 'Ask about this document' |
 
