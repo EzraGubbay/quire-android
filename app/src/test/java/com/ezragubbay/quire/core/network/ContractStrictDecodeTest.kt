@@ -194,6 +194,11 @@ class ContractStrictDecodeTest {
     }
 
     @Test
+    fun pushUnavailableIsModelled() {
+        assertEquals(ErrorCode.PushUnavailable, ErrorCode.fromWire("push_unavailable"))
+    }
+
+    @Test
     fun pendingErrorCodesAreStillUnknown() {
         PENDING_ERROR_CODES.forEach { code ->
             assertTrue("error.$code.json missing from INDEX", "error.$code.json" in VendoredContract.indexFiles)
@@ -226,10 +231,10 @@ class ContractStrictDecodeTest {
 
     private companion object {
         /**
-         * Server error codes the app does not model yet. A2 adds `push_unavailable` to ErrorCode and removes it
-         * here.
+         * Server error codes the app does not model yet (none today). A new server code goes here until ErrorCode
+         * gains it; the test below fails once it does.
          */
-        val PENDING_ERROR_CODES = setOf("push_unavailable")
+        val PENDING_ERROR_CODES = emptySet<String>()
 
         /** Server fixtures for endpoints the app does not call yet (file name to reason). */
         val NOT_CONSUMED: Map<String, String> = emptyMap()

@@ -55,6 +55,7 @@ enum class ErrorCode(
     RateLimited("rate_limited"),
     AiUnavailable("ai_unavailable"),
     Internal("internal"),
+    PushUnavailable("push_unavailable"),
     Unknown("unknown"),
     ;
 
