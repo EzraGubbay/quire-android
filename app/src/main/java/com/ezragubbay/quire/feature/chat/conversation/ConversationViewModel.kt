@@ -29,12 +29,17 @@ import javax.inject.Inject
 
 enum class Role { User, Assistant }
 
-/** One chat bubble. [stopped] marks an answer the user cut short (partial text kept). */
+/**
+ * One chat bubble. [stopped] marks an answer the user cut short (partial text kept). [failure] marks an answer
+ * that failed (loaded from history); [retryable] is the server's verdict on it.
+ */
 data class Bubble(
     val role: Role,
     val text: String,
     val stopped: Boolean = false,
     val citations: List<CitationDto> = emptyList(),
+    val failure: ChatFailure? = null,
+    val retryable: Boolean = false,
 )
 
 /**
@@ -48,34 +53,48 @@ data class ConversationUiState(
     val historyFailed: Boolean = false,
     val streaming: Boolean = false,
     val error: ChatFailure? = null,
+    val errorRetryable: Boolean = false,
     val offline: Boolean = false,
 ) {
     val bubbles: List<Bubble> get() = history + live
 
     val canSend: Boolean get() = !streaming && !offline
 
-    /** Whether the failed answer can be re-asked (everything except a reached budget). */
-    val retryable: Boolean get() = error?.retryable == true
+    /**
+     * Whether the live failed answer can be re-asked: the server's verdict (always true for a dropped connection).
+     */
+    val retryable: Boolean get() = error != null && errorRetryable
+
+    /**
+     * Whether the last message, a failed answer loaded from history, can be re-asked. Never true alongside a live
+     * failure or live bubbles, so the screen shows at most one Retry.
+     */
+    val historyRetryable: Boolean
+        get() =
+            live.isEmpty() &&
+                error == null &&
+                history.lastOrNull()?.let { it.failure != null && it.retryable } == true
 }
 
-/** Why an answer failed, in terms the screen turns into plain words. Only [Budget] is terminal. */
-enum class ChatFailure(
-    val retryable: Boolean,
-) {
-    Budget(false),
-    AiUnavailable(true),
-    Network(true),
-    Provider(true),
-}
+/**
+ * Why an answer failed, in terms the screen turns into plain words. Whether Retry is offered is the server's
+ * `retryable`, not this.
+ */
+enum class ChatFailure { Budget, AiUnavailable, Network, Provider }
 
-/** Terminal-vs-retryable keys off `kind` (budget), never the code; `ai_unavailable` and network get own messages. */
-internal fun ChatEvent.Error.toFailure(): ChatFailure =
+/** Wording only: budget kind, then ai_unavailable, then network kind, else provider. */
+internal fun failureOf(
+    code: ErrorCode,
+    kind: String?,
+): ChatFailure =
     when {
         kind == ChatEvent.KIND_BUDGET -> ChatFailure.Budget
         code == ErrorCode.AiUnavailable -> ChatFailure.AiUnavailable
         kind == ChatEvent.KIND_NETWORK -> ChatFailure.Network
         else -> ChatFailure.Provider
     }
+
+internal fun ChatEvent.Error.toFailure(): ChatFailure = failureOf(code, kind)
 
 /** What the conversation needs from the chat data layer (a seam so the ViewModel is testable without HTTP). */
 interface ConversationSource {
@@ -200,12 +219,28 @@ class ConversationViewModel
 
         /**
          * Re-asks the failed question without a second user bubble; the failed (partial) assistant bubble is dropped
-         * and replaced by the fresh stream. No-op unless the last answer failed with a retryable error.
+         * and replaced by the fresh stream. No-op unless the server marked the last failure retryable: either the
+         * live one, or the last message loaded from history.
          */
         fun retry() {
             val s = _state.value
-            val question = lastQuestion
-            if (question == null || !s.canSend || !s.retryable) return
+            if (!s.canSend) return
+            if (s.retryable) {
+                retryLive()
+            } else if (s.historyRetryable) {
+                retryFromHistory(s.history)
+            }
+        }
+
+        private fun retryFromHistory(history: List<Bubble>) {
+            val question = history.dropLast(1).lastOrNull { it.role == Role.User }?.text ?: return
+            lastQuestion = question
+            _state.update { it.copy(history = it.history.dropLast(1), streaming = true) }
+            ask(question)
+        }
+
+        private fun retryLive() {
+            val question = lastQuestion ?: return
             _state.update {
                 val last = it.live.lastOrNull()
                 val live = if (last?.role == Role.Assistant) it.live.dropLast(1) else it.live
@@ -246,7 +281,10 @@ class ConversationViewModel
                         val message = event.message
                         it.copy(live = it.live.settle(message.content, message.citations), streaming = false)
                     }
-                is ChatEvent.Error -> _state.update { it.copy(streaming = false, error = event.toFailure()) }
+                is ChatEvent.Error ->
+                    _state.update {
+                        it.copy(streaming = false, error = event.toFailure(), errorRetryable = event.retryable)
+                    }
             }
         }
 
@@ -255,8 +293,32 @@ class ConversationViewModel
         }
     }
 
-private fun ChatMessageDto.toBubble() =
-    Bubble(if (role == "user") Role.User else Role.Assistant, content, citations = citations)
+private fun ChatMessageDto.toBubble(): Bubble {
+    if (role == "user") return Bubble(Role.User, content, citations = citations)
+    val failed = failureAndRetryable()
+    return Bubble(
+        Role.Assistant,
+        content,
+        citations = citations,
+        failure = failed?.first,
+        retryable =
+            failed?.second == true,
+    )
+}
+
+/**
+ * The failure of an assistant row: the structured one when present, else a pre-1.3.0 server's bare `error` note
+ * (a provider failure, retryable, as that server itself treated it).
+ */
+private fun ChatMessageDto.failureAndRetryable(): Pair<ChatFailure, Boolean>? {
+    val f = failure
+    return when {
+        f != null ->
+            failureOf(ErrorCode.fromWire(f.code), f.kind) to (f.retryable ?: ChatEvent.legacyRetryable(f.kind))
+        error != null -> ChatFailure.Provider to true
+        else -> null
+    }
+}
 
 private fun List<Bubble>.appendDelta(text: String): List<Bubble> {
     val last = lastOrNull()

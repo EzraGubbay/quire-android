@@ -183,11 +183,17 @@ private fun MessageList(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(bubbles, key = { index, _ -> index }) { index, bubble ->
-                BubbleView(index, bubble, state.streaming && index == bubbles.lastIndex, onOpenCitation)
+                BubbleView(
+                    index,
+                    bubble,
+                    state.streaming && index == bubbles.lastIndex,
+                    onOpenCitation,
+                    onRetry.takeIf { index == bubbles.lastIndex && state.historyRetryable },
+                )
             }
             if (state.error != null) {
                 item(key = "error") {
-                    ChatErrorRow(state.error, onRetry)
+                    ChatErrorRow(state.error, onRetry.takeIf { state.retryable })
                 }
             }
         }
@@ -205,15 +211,16 @@ private fun MessageList(
 @Composable
 private fun ChatErrorRow(
     failure: ChatFailure,
-    onRetry: () -> Unit,
+    onRetry: (() -> Unit)?,
+    textTag: String = CHAT_ERROR_TAG,
 ) {
     Column {
         Text(
-            text = stringResource(failure.messageRes()),
+            text = stringResource(failure.messageRes(canRetry = onRetry != null)),
             color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag(CHAT_ERROR_TAG),
+            modifier = Modifier.testTag(textTag),
         )
-        if (failure.retryable) {
+        if (onRetry != null) {
             TextButton(onClick = onRetry, modifier = Modifier.testTag(ACTION_RETRY_TAG)) {
                 Text(stringResource(R.string.conversation_retry))
             }
@@ -221,12 +228,13 @@ private fun ChatErrorRow(
     }
 }
 
-private fun ChatFailure.messageRes(): Int =
+private fun ChatFailure.messageRes(canRetry: Boolean): Int =
     when (this) {
         ChatFailure.Budget -> R.string.conversation_error_budget
         ChatFailure.AiUnavailable -> R.string.conversation_error_ai_unavailable
         ChatFailure.Network -> R.string.conversation_error_network
-        ChatFailure.Provider -> R.string.conversation_error_provider
+        ChatFailure.Provider ->
+            if (canRetry) R.string.conversation_error_provider else R.string.conversation_error_provider_final
     }
 
 @Composable
@@ -252,6 +260,7 @@ private fun BubbleView(
     bubble: Bubble,
     streaming: Boolean,
     onOpenCitation: (CitationDto) -> Unit,
+    onRetry: (() -> Unit)?,
 ) {
     val isUser = bubble.role == Role.User
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
@@ -272,18 +281,23 @@ private fun BubbleView(
                 if (isUser) {
                     SelectionContainer { Text(bubble.text, style = MaterialTheme.typography.bodyLarge) }
                 } else {
-                    AnswerBody(bubble.text, settled = !streaming, bubble.citations, onOpenCitation)
-                    AnswerCitations(bubble.citations, onOpenCitation)
-                    if (bubble.stopped) {
-                        Text(
-                            stringResource(R.string.conversation_stopped),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.testTag("message-stopped-$index"),
-                        )
+                    if (bubble.failure == null || bubble.text.isNotBlank()) {
+                        AnswerBody(bubble.text, settled = !streaming, bubble.citations, onOpenCitation)
+                        AnswerCitations(bubble.citations, onOpenCitation)
+                        if (bubble.stopped) {
+                            Text(
+                                stringResource(R.string.conversation_stopped),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.testTag("message-stopped-$index"),
+                            )
+                        }
+                        val clipboard = LocalClipboardManager.current
+                        val copy = stringResource(R.string.conversation_copy)
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(bubble.text)) }) { Text(copy) }
                     }
-                    val clipboard = LocalClipboardManager.current
-                    val copy = stringResource(R.string.conversation_copy)
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(bubble.text)) }) { Text(copy) }
+                    if (bubble.failure != null) {
+                        ChatErrorRow(bubble.failure, onRetry, textTag = "message-error-$index")
+                    }
                 }
             }
         }

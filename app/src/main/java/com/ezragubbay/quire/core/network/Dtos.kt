@@ -45,4 +45,9 @@ data class ErrorEnvelope(
 data class ErrorBody(
     val code: String,
     val message: String = "",
+    /**
+     * The server's verdict on whether the same request, unchanged, may succeed later (contract 1.3.0+). Null from
+     * an older server.
+     */
+    val retryable: Boolean? = null,
 )

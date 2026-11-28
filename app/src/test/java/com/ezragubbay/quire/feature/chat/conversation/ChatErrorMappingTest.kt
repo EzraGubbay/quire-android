@@ -9,7 +9,7 @@ class ChatErrorMappingTest {
     private fun failure(
         code: ErrorCode,
         kind: String?,
-    ) = ChatEvent.Error(code, kind, "m").toFailure()
+    ) = ChatEvent.Error(code, kind, "m", retryable = true).toFailure()
 
     @Test
     fun budgetKind_winsOverCode() = assertEquals(ChatFailure.Budget, failure(ErrorCode.RateLimited, "budget"))
@@ -25,12 +25,4 @@ class ChatErrorMappingTest {
 
     @Test
     fun unknownKind_isProvider() = assertEquals(ChatFailure.Provider, failure(ErrorCode.Internal, "quota"))
-
-    @Test
-    fun onlyBudgetIsTerminal() {
-        assertEquals(false, ChatFailure.Budget.retryable)
-        assertEquals(true, ChatFailure.Provider.retryable)
-        assertEquals(true, ChatFailure.Network.retryable)
-        assertEquals(true, ChatFailure.AiUnavailable.retryable)
-    }
 }

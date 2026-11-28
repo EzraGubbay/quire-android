@@ -63,9 +63,15 @@ class ChatApiTest {
         runBlocking {
             server.enqueue(fixtureResponse("listMessages.200.json"))
             val msgs = (client.messages("sig", "t1") as ApiResult.Success).value
-            assertEquals(listOf("user", "assistant"), msgs.map { it.role })
+            assertEquals(listOf("user", "assistant", "user", "assistant"), msgs.map { it.role })
             assertEquals(7, msgs[1].citations.single().pageNo)
             assertNull(msgs[0].error)
+            assertNull(msgs[0].failure)
+            val f = msgs[3].failure!!
+            assertEquals("rate_limited", f.code)
+            assertEquals(false, f.retryable)
+            assertEquals("budget", f.kind)
+            assertEquals("", msgs[3].content)
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("[]"))
             assertTrue((client.messages("sig", "t1") as ApiResult.Success).value.isEmpty())
         }
