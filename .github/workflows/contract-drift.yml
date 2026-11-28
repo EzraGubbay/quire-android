@@ -41,7 +41,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/INDEX.main.json"
           for attempt in 1 2 3; do
-            if curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 10 --max-time 30 \
+            if curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 --retry-max-time 60 --connect-timeout 10 --max-time 30 \
                  -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw' \
                  -o "$out" "$INDEX_API" \
                && jq -e '(.contractVersion|type=="string") and (.files|type=="object")' "$out" >/dev/null; then

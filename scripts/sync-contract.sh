@@ -59,8 +59,8 @@ fi
 : > "$work/new.txt"
 for f in "$work/out"/*; do echo "$(basename "$f") $(sha256 "$f")" >> "$work/new.txt"; done
 echo "contractVersion $old_version -> $(jq -r .contractVersion "$work/out/INDEX.json")"
-awk 'NR==FNR{o[$1]=$2;next} !($1 in o){print "added:   "$1} ($1 in o)&&o[$1]!=$2{print "changed: "$1}' "$work/old.txt" "$work/new.txt"
-awk 'NR==FNR{n[$1]=1;next} !($1 in n){print "removed: "$1}' "$work/new.txt" "$work/old.txt"
+awk 'FILENAME==ARGV[1]{o[$1]=$2;next} !($1 in o){print "added:   "$1} ($1 in o)&&o[$1]!=$2{print "changed: "$1}' "$work/old.txt" "$work/new.txt"
+awk 'FILENAME==ARGV[1]{n[$1]=1;next} !($1 in n){print "removed: "$1}' "$work/new.txt" "$work/old.txt"
 
 mkdir -p "$DEST"
 rm -rf "$DEST/.mobile-v1.new"

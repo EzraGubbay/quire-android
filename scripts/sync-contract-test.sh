@@ -30,12 +30,25 @@ for f in INDEX.json a.json b.ndjson; do cmp "$src/$f" "$dest/mobile-v1/$f" || fa
 # Tamper: a changed byte must fail and leave the destination untouched.
 cp -R "$dest" "$tmp/snapshot"
 printf 'x' >> "$src/a.json"
-if run > /dev/null 2>&1; then fail "tampered file was accepted"; fi
+if run > /dev/null 2> "$tmp/err.log"; then fail "tampered file was accepted"; fi
+grep -q "hash mismatch" "$tmp/err.log" || fail "tamper was not rejected by the hash check"
 diff -r "$tmp/snapshot" "$dest" > /dev/null || fail "destination changed after a failed sync"
 
 # Unsafe name: path traversal in INDEX must fail.
-jq -n --arg h "$(sha "$src/a.json")" '{contractVersion:"1.0.0",files:{"../x.json":$h},generatedFrom:"test"}' > "$src/INDEX.json"
-if run > /dev/null 2>&1; then fail "unsafe file name was accepted"; fi
+# The traversal target exists and has a valid hash, so only the name guard can reject it.
+printf '{"x":1}\n' > "$tmp/x.json"
+jq -n --arg h "$(sha "$tmp/x.json")" '{contractVersion:"1.0.0",files:{"../x.json":$h},generatedFrom:"test"}' > "$src/INDEX.json"
+if run > /dev/null 2> "$tmp/err.log"; then fail "unsafe file name was accepted"; fi
+grep -q "unsafe file name" "$tmp/err.log" || fail "unsafe name was not rejected by the name guard"
 diff -r "$tmp/snapshot" "$dest" > /dev/null || fail "destination changed after an unsafe-name failure"
+
+# Empty DEST: every file is reported as added.
+printf '{"a":1}\n' > "$src/a.json"
+jq -n --arg a "$(sha "$src/a.json")" --arg b "$(sha "$src/b.ndjson")" \
+  '{contractVersion:"1.0.0",files:{"a.json":$a,"b.ndjson":$b},generatedFrom:"test"}' > "$src/INDEX.json"
+dest="$tmp/dest2"
+run > "$tmp/run2.log" || fail "empty-dest sync exited non-zero"
+grep -q "^added:   a.json" "$tmp/run2.log" || fail "a.json not reported as added from an empty dest"
+grep -q "^added:   b.ndjson" "$tmp/run2.log" || fail "b.ndjson not reported as added from an empty dest"
 
 echo "sync-contract self-test: OK"
