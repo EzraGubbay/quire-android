@@ -187,7 +187,7 @@ private fun MessageList(
             }
             if (state.error != null) {
                 item(key = "error") {
-                    ChatErrorRow(state.error, onRetry)
+                    ChatErrorRow(state.error, onRetry.takeIf { state.retryable })
                 }
             }
         }
@@ -205,15 +205,16 @@ private fun MessageList(
 @Composable
 private fun ChatErrorRow(
     failure: ChatFailure,
-    onRetry: () -> Unit,
+    onRetry: (() -> Unit)?,
+    textTag: String = CHAT_ERROR_TAG,
 ) {
     Column {
         Text(
-            text = stringResource(failure.messageRes()),
+            text = stringResource(failure.messageRes(canRetry = onRetry != null)),
             color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag(CHAT_ERROR_TAG),
+            modifier = Modifier.testTag(textTag),
         )
-        if (failure.retryable) {
+        if (onRetry != null) {
             TextButton(onClick = onRetry, modifier = Modifier.testTag(ACTION_RETRY_TAG)) {
                 Text(stringResource(R.string.conversation_retry))
             }
@@ -221,12 +222,13 @@ private fun ChatErrorRow(
     }
 }
 
-private fun ChatFailure.messageRes(): Int =
+private fun ChatFailure.messageRes(canRetry: Boolean): Int =
     when (this) {
         ChatFailure.Budget -> R.string.conversation_error_budget
         ChatFailure.AiUnavailable -> R.string.conversation_error_ai_unavailable
         ChatFailure.Network -> R.string.conversation_error_network
-        ChatFailure.Provider -> R.string.conversation_error_provider
+        ChatFailure.Provider ->
+            if (canRetry) R.string.conversation_error_provider else R.string.conversation_error_provider_final
     }
 
 @Composable

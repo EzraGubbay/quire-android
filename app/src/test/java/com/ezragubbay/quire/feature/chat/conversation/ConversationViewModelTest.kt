@@ -268,7 +268,7 @@ class ConversationViewModelTest {
         }
 
     @Test
-    fun preStreamAiUnavailable_isRetryableWithOwnFailure() =
+    fun preStreamAiUnavailable_notRetryable_ownFailure() =
         runTest(dispatcher) {
             val source = FakeSource()
             val vm = vm(source)
@@ -278,8 +278,35 @@ class ConversationViewModelTest {
             source.stream.emit(ChatEvent.Error(ErrorCode.AiUnavailable, null, "", retryable = false))
             advanceUntilIdle()
             assertEquals(ChatFailure.AiUnavailable, vm.state.value.error)
-            assertTrue(vm.state.value.retryable)
+            assertFalse(vm.state.value.retryable)
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(listOf("Q"), source.asked)
             assertEquals(1, vm.state.value.bubbles.size)
+        }
+
+    @Test
+    fun retryFollowsRetryableNotKind() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Error(ErrorCode.RateLimited, ChatEvent.KIND_BUDGET, "m", retryable = true))
+            advanceUntilIdle()
+            assertEquals(ChatFailure.Budget, vm.state.value.error)
+            assertTrue(vm.state.value.retryable)
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(listOf("Q", "Q"), source.asked)
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "m", retryable = false))
+            advanceUntilIdle()
+            assertEquals(ChatFailure.Provider, vm.state.value.error)
+            assertFalse(vm.state.value.retryable)
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(listOf("Q", "Q"), source.asked)
         }
 
     @Test

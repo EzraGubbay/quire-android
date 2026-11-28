@@ -48,34 +48,38 @@ data class ConversationUiState(
     val historyFailed: Boolean = false,
     val streaming: Boolean = false,
     val error: ChatFailure? = null,
+    val errorRetryable: Boolean = false,
     val offline: Boolean = false,
 ) {
     val bubbles: List<Bubble> get() = history + live
 
     val canSend: Boolean get() = !streaming && !offline
 
-    /** Whether the failed answer can be re-asked (everything except a reached budget). */
-    val retryable: Boolean get() = error?.retryable == true
+    /**
+     * Whether the live failed answer can be re-asked: the server's verdict (always true for a dropped connection).
+     */
+    val retryable: Boolean get() = error != null && errorRetryable
 }
 
-/** Why an answer failed, in terms the screen turns into plain words. Only [Budget] is terminal. */
-enum class ChatFailure(
-    val retryable: Boolean,
-) {
-    Budget(false),
-    AiUnavailable(true),
-    Network(true),
-    Provider(true),
-}
+/**
+ * Why an answer failed, in terms the screen turns into plain words. Whether Retry is offered is the server's
+ * `retryable`, not this.
+ */
+enum class ChatFailure { Budget, AiUnavailable, Network, Provider }
 
-/** Terminal-vs-retryable keys off `kind` (budget), never the code; `ai_unavailable` and network get own messages. */
-internal fun ChatEvent.Error.toFailure(): ChatFailure =
+/** Wording only: budget kind, then ai_unavailable, then network kind, else provider. */
+internal fun failureOf(
+    code: ErrorCode,
+    kind: String?,
+): ChatFailure =
     when {
         kind == ChatEvent.KIND_BUDGET -> ChatFailure.Budget
         code == ErrorCode.AiUnavailable -> ChatFailure.AiUnavailable
         kind == ChatEvent.KIND_NETWORK -> ChatFailure.Network
         else -> ChatFailure.Provider
     }
+
+internal fun ChatEvent.Error.toFailure(): ChatFailure = failureOf(code, kind)
 
 /** What the conversation needs from the chat data layer (a seam so the ViewModel is testable without HTTP). */
 interface ConversationSource {
@@ -200,7 +204,7 @@ class ConversationViewModel
 
         /**
          * Re-asks the failed question without a second user bubble; the failed (partial) assistant bubble is dropped
-         * and replaced by the fresh stream. No-op unless the last answer failed with a retryable error.
+         * and replaced by the fresh stream. No-op unless the server marked the last failure retryable.
          */
         fun retry() {
             val s = _state.value
@@ -246,7 +250,10 @@ class ConversationViewModel
                         val message = event.message
                         it.copy(live = it.live.settle(message.content, message.citations), streaming = false)
                     }
-                is ChatEvent.Error -> _state.update { it.copy(streaming = false, error = event.toFailure()) }
+                is ChatEvent.Error ->
+                    _state.update {
+                        it.copy(streaming = false, error = event.toFailure(), errorRetryable = event.retryable)
+                    }
             }
         }
 

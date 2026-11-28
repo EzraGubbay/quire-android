@@ -92,7 +92,7 @@ therefore keys off the error event's **`kind`**, not its `code`: a "budget reach
 | `sources-row` | The Sources row under an answer |
 | `source-row-{n}` | A cited source entry (title + page) in the Sources row; tappable when the source is a document |
 | `chat-error` | An error state in the conversation (plain-words message) |
-| `action-retry` | Retry a retryable failure; **absent when the failure is terminal** (keyed off the error's `kind:"budget"`, not its `code`) |
+| `action-retry` | Retry a failure the server marked `retryable`; **absent otherwise** (keyed off `retryable`, never `code` or `kind`) |
 | `action-ask-about-doc` | Viewer top-bar 'Ask about this document' |
 
 Reused from other epics within the journey (their own contracts own these): `course-card-{slug}`,

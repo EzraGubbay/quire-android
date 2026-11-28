@@ -59,7 +59,7 @@ import org.junit.runner.RunWith
  * assistant answer grows incrementally (NDJSON delta → done) → stop-generation keeps the partial →
  * Markdown and block math render → tap a citation chip → the source opens in the viewer at the cited
  * page → a failure (mid-stream drop, budget reached, AI unavailable, offline) is shown with the right
- * action (Retry, or none for budget) and retry succeeds → from the viewer, 'Ask about this document'
+ * action (Retry only when the server marks the failure retryable) and retry succeeds → from the viewer, 'Ask about this document'
  * opens the document-scoped chat (reusing the existing document thread).
  *
  * Case → owning E6 story (the story that removes the Ignore):
@@ -268,7 +268,7 @@ class ChatJourneyTest {
         enqueueCourses()
         server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
-        server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_MIDSTREAM) // delta then a provider `error` event
+        server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_MIDSTREAM) // delta then a retryable provider `error`
         launch()
         openChatsTab()
         awaitTag("thread-list")
@@ -306,7 +306,7 @@ class ChatJourneyTest {
         composeRule.onNodeWithTag("chat-input").performTextInput("Summarise the whole course")
         composeRule.onNodeWithTag("action-send").performClick()
 
-        // Budget is terminal: the error is shown with no Retry action.
+        // `retryable:false` makes it terminal: the error is shown with no Retry action.
         awaitTag("chat-error")
         composeRule.onNodeWithTag("chat-error").assertIsDisplayed()
         composeRule.onNodeWithTag("action-retry").assertDoesNotExist()
@@ -327,9 +327,11 @@ class ChatJourneyTest {
         composeRule.onNodeWithTag("chat-input").performTextInput("What is convolution?")
         composeRule.onNodeWithTag("action-send").performClick()
 
-        // A 503 `ai_unavailable` (AI not configured on the server) surfaces as a chat error.
+        // A 503 `ai_unavailable` (AI not configured on the server) is shown without Retry: the server marks
+        // it not retryable.
         awaitTag("chat-error")
         composeRule.onNodeWithTag("chat-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("action-retry").assertDoesNotExist()
     }
 
     // un-ignored by QMOB-E6-S5 (#48)
