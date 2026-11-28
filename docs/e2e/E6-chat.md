@@ -54,18 +54,18 @@ Shapes mirror the real `mobile-v1` chat contract merged in E1 (`docs/api/mobile-
 
 The streaming POST body is `application/x-ndjson`: one JSON event per line, `type: user | delta |
 done | error`. `user` is first, then zero or more `delta` (`{ text }`), then `done`
-(`{ message }`) or `error` (`{ code, message, kind }`). A mid-stream `error` keeps HTTP `200`; a
-pre-stream failure uses the JSON error envelope `{ error: { code, message } }` with a 4xx/5xx status.
+(`{ message }`) or `error` (`{ code, message, kind?, retryable }`). A mid-stream `error` keeps HTTP `200`; a
+pre-stream failure uses the JSON error envelope `{ error: { code, message, retryable } }` with a 4xx/5xx status.
 `MockWebServerRule.enqueueNdjsonFixture` serves these chunked and throttled so `delta`s arrive
 incrementally (the UI must render the answer as it grows, not in one atomic update).
 
 **Error codes are the canonical `mobile-v1` `ErrorCode` enum** —
-`unauthorized | not_found | invalid_request | rate_limited | ai_unavailable | internal` — and nothing
-else; the backend can never emit a `code` outside it. The UI's **terminal-vs-retryable** decision
-therefore keys off the error event's **`kind`**, not its `code`: a "budget reached" failure is a valid
-`code:"rate_limited"` carrying `kind:"budget"` (terminal, no Retry), distinct from an ordinary
-`rate_limited`/`ai_unavailable` failure (retryable). `kind` is an open string hint (e.g. `quota`,
-`budget`); the UI treats an unknown `kind` as retryable.
+`unauthorized | not_found | invalid_request | rate_limited | ai_unavailable | internal | push_unavailable` —
+and nothing else; the backend can never emit a `code` outside it. Whether Retry is offered keys off the
+server's **`retryable`** boolean (on the envelope, the NDJSON `error` line, and a persisted message's
+`failure`), never off `code` or `kind`. `kind` is an open string hint (e.g. `quota`, `budget`) used only
+for wording. Only when `retryable` is absent (a server before contract 1.3.0) does the app fall back to the
+old rule: every failure is retryable except `kind:"budget"`.
 
 ## Test-tag contract (kebab-case, stable)
 
