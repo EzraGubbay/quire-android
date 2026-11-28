@@ -3,6 +3,7 @@ package com.ezragubbay.quire.core.network
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContractFixturesTest {
@@ -35,9 +36,11 @@ class ContractFixturesTest {
 
     @Test
     fun everyErrorFixtureDecodesIntoEnvelope() {
-        listOf("unauthorized", "not_found", "invalid_request", "rate_limited", "ai_unavailable", "internal").forEach {
-            val env = json.decodeFromString<ErrorEnvelope>(fixture("error.$it.json"))
-            assertEquals(it, env.error.code)
+        val names = VendoredContract.indexFiles.keys.filter { it.startsWith("error.") }
+        assertTrue(names.isNotEmpty())
+        names.forEach {
+            val env = json.decodeFromString<ErrorEnvelope>(fixture(it))
+            assertEquals(it.removePrefix("error.").removeSuffix(".json"), env.error.code)
         }
     }
 

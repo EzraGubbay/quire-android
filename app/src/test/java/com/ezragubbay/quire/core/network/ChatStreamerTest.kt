@@ -51,7 +51,7 @@ class ChatStreamerTest {
     @Test
     fun normalStreamEmitsEventsAndSendsOnlyQuestion() =
         runBlocking {
-            server.enqueue(ndjson("chat-stream-normal.ndjson"))
+            server.enqueue(ndjson("postMessage.200.normal.ndjson"))
             val events = streamer.ask("sig", "t1", "What is convolution?").toList()
             assertEquals(listOf("User", "Delta", "Delta", "Done"), events.map { it::class.simpleName })
             val req = server.takeRequest()
@@ -63,7 +63,7 @@ class ChatStreamerTest {
     @Test
     fun deltasArriveIncrementallyBeforeStreamEnds() =
         runBlocking {
-            server.enqueue(ndjson("chat-stream-normal.ndjson", throttle = true))
+            server.enqueue(ndjson("postMessage.200.normal.ndjson", throttle = true))
             streamer.ask("sig", "t1", "q").test(timeout = kotlin.time.Duration.parse("10s")) {
                 assertTrue(awaitItem() is ChatEvent.User)
                 assertEquals("Convolution slides ", (awaitItem() as ChatEvent.Delta).text)
@@ -76,7 +76,7 @@ class ChatStreamerTest {
     @Test
     fun budgetErrorEmittedAsTerminalError() =
         runBlocking {
-            server.enqueue(ndjson("chat-stream-error-budget.ndjson"))
+            server.enqueue(ndjson("postMessage.200.error-budget.ndjson"))
             val last = streamer.ask("sig", "t1", "q").toList().last() as ChatEvent.Error
             assertEquals(ErrorCode.RateLimited, last.code)
             assertFalse(last.retryable)
@@ -106,7 +106,7 @@ class ChatStreamerTest {
         runBlocking {
             val body =
                 Buffer().writeUtf8(
-                    fixture("chat-stream-normal.ndjson").lines().take(2).joinToString("\n") + "\n",
+                    fixture("postMessage.200.normal.ndjson").lines().take(2).joinToString("\n") + "\n",
                 )
             server.enqueue(
                 MockResponse()
@@ -123,7 +123,7 @@ class ChatStreamerTest {
     fun idleStreamTripsWatchdogAsNetworkError() =
         runBlocking {
             server.enqueue(
-                ndjson("chat-stream-normal.ndjson").throttleBody(1, 5, TimeUnit.SECONDS),
+                ndjson("postMessage.200.normal.ndjson").throttleBody(1, 5, TimeUnit.SECONDS),
             )
             val events = withTimeout(10_000) { streamer(300L).ask("sig", "t1", "q").toList() }
             assertEquals("network", (events.last() as ChatEvent.Error).kind)
@@ -132,7 +132,7 @@ class ChatStreamerTest {
     @Test
     fun cancellingCollectorStopsAfterPartial() =
         runBlocking {
-            server.enqueue(ndjson("chat-stream-normal.ndjson", throttle = true))
+            server.enqueue(ndjson("postMessage.200.normal.ndjson", throttle = true))
             streamer.ask("sig", "t1", "q").test(timeout = kotlin.time.Duration.parse("10s")) {
                 assertTrue(awaitItem() is ChatEvent.User)
                 assertTrue(awaitItem() is ChatEvent.Delta)

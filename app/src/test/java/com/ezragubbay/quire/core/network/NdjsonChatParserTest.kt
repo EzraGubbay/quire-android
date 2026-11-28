@@ -18,7 +18,7 @@ class NdjsonChatParserTest {
 
     @Test
     fun normalFixtureYieldsUserDeltasDone() {
-        val (events, terminal) = parse(fixture("chat-stream-normal.ndjson"))
+        val (events, terminal) = parse(fixture("postMessage.200.normal.ndjson"))
         assertTrue(terminal)
         assertEquals(4, events.size)
         assertTrue(events[0] is ChatEvent.User)
@@ -35,7 +35,7 @@ class NdjsonChatParserTest {
 
     @Test
     fun budgetErrorIsTerminalNotRetryable() {
-        val error = parse(fixture("chat-stream-error-budget.ndjson")).first.last() as ChatEvent.Error
+        val error = parse(fixture("postMessage.200.error-budget.ndjson")).first.last() as ChatEvent.Error
         assertEquals(ErrorCode.RateLimited, error.code)
         assertEquals("budget", error.kind)
         assertFalse(error.retryable)
@@ -43,7 +43,7 @@ class NdjsonChatParserTest {
 
     @Test
     fun midStreamErrorIsRetryableAndKeepsEarlierDeltas() {
-        val (events, terminal) = parse(fixture("chat-stream-error-midstream.ndjson"))
+        val (events, terminal) = parse(fixture("postMessage.200.error-mid-stream.ndjson"))
         assertTrue(terminal)
         assertTrue(events[1] is ChatEvent.Delta)
         val error = events.last() as ChatEvent.Error
