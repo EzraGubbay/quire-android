@@ -42,13 +42,34 @@ class NdjsonChatParserTest {
     }
 
     @Test
-    fun midStreamErrorIsRetryableAndKeepsEarlierDeltas() {
+    fun midStreamErrorKeepsEarlierDeltas_serverSaysNotRetryable() {
         val (events, terminal) = parse(fixture("postMessage.200.error-mid-stream.ndjson"))
         assertTrue(terminal)
         assertTrue(events[1] is ChatEvent.Delta)
         val error = events.last() as ChatEvent.Error
         assertEquals(ErrorCode.AiUnavailable, error.code)
-        assertTrue(error.retryable)
+        assertFalse(error.retryable)
+    }
+
+    @Test
+    fun serverRetryableWinsOverKind() {
+        val budgetButRetryable =
+            parseChatLine(
+                """{"type":"error","code":"rate_limited","message":"x","kind":"budget","retryable":true}""",
+            ) as ChatEvent.Error
+        val notRetryable =
+            parseChatLine("""{"type":"error","code":"internal","message":"x","retryable":false}""") as ChatEvent.Error
+        assertTrue(budgetButRetryable.retryable)
+        assertFalse(notRetryable.retryable)
+    }
+
+    @Test
+    fun absentOrNonBooleanRetryableFallsBackToLegacyRule() {
+        fun retryable(line: String) = (parseChatLine(line) as ChatEvent.Error).retryable
+        assertFalse(retryable("""{"type":"error","code":"rate_limited","message":"x","kind":"budget"}"""))
+        assertTrue(retryable("""{"type":"error","code":"internal","message":"x"}"""))
+        assertTrue(retryable("""{"type":"error","code":"internal","message":"x","retryable":null}"""))
+        assertTrue(retryable("""{"type":"error","code":"internal","message":"x","retryable":"maybe"}"""))
     }
 
     @Test

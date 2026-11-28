@@ -59,7 +59,7 @@ import org.junit.runner.RunWith
  * assistant answer grows incrementally (NDJSON delta → done) → stop-generation keeps the partial →
  * Markdown and block math render → tap a citation chip → the source opens in the viewer at the cited
  * page → a failure (mid-stream drop, budget reached, AI unavailable, offline) is shown with the right
- * action (Retry, or none for budget) and retry succeeds → from the viewer, 'Ask about this document'
+ * action (Retry only when the server marks the failure retryable) and retry succeeds → from the viewer, 'Ask about this document'
  * opens the document-scoped chat (reusing the existing document thread).
  *
  * Case → owning E6 story (the story that removes the Ignore):
@@ -71,6 +71,8 @@ import org.junit.runner.RunWith
  *  - #47 (S4, citations): citation chip opens the viewer at the cited page; the Sources row.
  *  - #48 (S5, failures): mid-stream error + Retry (retry succeeds), budget (no Retry), AI unavailable,
  *    offline composer banner.
+ *  - A2 (failed history answer): a failed answer loaded from history shows its error, with Retry on the last
+ *    message when the server marks it retryable.
  *  - #49 (S6, ask about this document): viewer 'Ask' opens the document-scoped chat (the last Ignore
  *    removed, closing the epic); document threads carry a badge in the list.
  */
@@ -268,7 +270,7 @@ class ChatJourneyTest {
         enqueueCourses()
         server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
-        server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_MIDSTREAM) // delta then a provider `error` event
+        server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_MIDSTREAM) // delta then a retryable provider `error`
         launch()
         openChatsTab()
         awaitTag("thread-list")
@@ -306,7 +308,7 @@ class ChatJourneyTest {
         composeRule.onNodeWithTag("chat-input").performTextInput("Summarise the whole course")
         composeRule.onNodeWithTag("action-send").performClick()
 
-        // Budget is terminal: the error is shown with no Retry action.
+        // `retryable:false` makes it terminal: the error is shown with no Retry action.
         awaitTag("chat-error")
         composeRule.onNodeWithTag("chat-error").assertIsDisplayed()
         composeRule.onNodeWithTag("action-retry").assertDoesNotExist()
@@ -327,9 +329,31 @@ class ChatJourneyTest {
         composeRule.onNodeWithTag("chat-input").performTextInput("What is convolution?")
         composeRule.onNodeWithTag("action-send").performClick()
 
-        // A 503 `ai_unavailable` (AI not configured on the server) surfaces as a chat error.
+        // A 503 `ai_unavailable` (AI not configured on the server) is shown without Retry: the server marks
+        // it not retryable.
         awaitTag("chat-error")
         composeRule.onNodeWithTag("chat-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("action-retry").assertDoesNotExist()
+    }
+
+    @Test
+    fun history_failedAnswer_showsError_retrySucceeds() {
+        enqueueCourses()
+        server.enqueueFixture(CHAT_THREADS_RECENT)
+        server.enqueueFixture(CHAT_MESSAGES_HISTORY_FAILED)
+        launch()
+        openChatsTab()
+        awaitTag("thread-list")
+        composeRule.onNodeWithTag("thread-row-$THREAD_ID").performClick()
+
+        // The failed answer in history shows its error (not a blank bubble), with Retry on the last message.
+        awaitTag("message-error-1")
+        composeRule.onNodeWithTag("action-retry").assertIsDisplayed()
+
+        server.enqueueNdjsonFixture(CHAT_STREAM_NORMAL)
+        composeRule.onNodeWithTag("action-retry").performClick()
+        awaitTag("answer-markdown")
+        composeRule.onNodeWithTag("answer-markdown").assertIsDisplayed()
     }
 
     // un-ignored by QMOB-E6-S5 (#48)
@@ -479,6 +503,7 @@ class ChatJourneyTest {
         const val CHAT_THREAD_CREATED = "chat-thread-created.json"
         const val CHAT_MESSAGES_EMPTY = "chat-messages-empty.json"
         const val CHAT_MESSAGES_HISTORY = "chat-messages-history.json"
+        const val CHAT_MESSAGES_HISTORY_FAILED = "chat-messages-history-failed.json"
         const val CHAT_STREAM_NORMAL = "chat-stream-normal.ndjson"
         const val CHAT_STREAM_MARKDOWN = "chat-stream-markdown.ndjson"
         const val CHAT_STREAM_ERROR_MIDSTREAM = "chat-stream-error-midstream.ndjson"

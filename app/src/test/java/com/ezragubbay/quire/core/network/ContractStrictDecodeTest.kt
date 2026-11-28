@@ -65,6 +65,8 @@ class ContractStrictDecodeTest {
             "listFiles.200.json" to exact<List<CourseFileDto>>("listFiles.200.json"),
             "listMessages.200.json" to exact<List<ChatMessageDto>>("listMessages.200.json"),
             "listNotes.200.json" to exact<List<NoteDto>>("listNotes.200.json"),
+            "getOrCreateFileThread.200.json" to exact<ThreadDto>("getOrCreateFileThread.200.json"),
+            "getOrCreateFileThread.201.json" to exact<ThreadDto>("getOrCreateFileThread.201.json"),
             "listRecentThreads.200.json" to exact<List<ThreadDto>>("listRecentThreads.200.json"),
             "listThreads.200.json" to exact<List<ThreadDto>>("listThreads.200.json"),
             "listSessions.200.json" to exact<List<CourseSessionDto>>("listSessions.200.json"),
@@ -194,6 +196,11 @@ class ContractStrictDecodeTest {
     }
 
     @Test
+    fun pushUnavailableIsModelled() {
+        assertEquals(ErrorCode.PushUnavailable, ErrorCode.fromWire("push_unavailable"))
+    }
+
+    @Test
     fun pendingErrorCodesAreStillUnknown() {
         PENDING_ERROR_CODES.forEach { code ->
             assertTrue("error.$code.json missing from INDEX", "error.$code.json" in VendoredContract.indexFiles)
@@ -226,10 +233,10 @@ class ContractStrictDecodeTest {
 
     private companion object {
         /**
-         * Server error codes the app does not model yet. A2 adds `push_unavailable` to ErrorCode and removes it
-         * here.
+         * Server error codes the app does not model yet (none today). A new server code goes here until ErrorCode
+         * gains it; the test below fails once it does.
          */
-        val PENDING_ERROR_CODES = setOf("push_unavailable")
+        val PENDING_ERROR_CODES = emptySet<String>()
 
         /** Server fixtures for endpoints the app does not call yet (file name to reason). */
         val NOT_CONSUMED: Map<String, String> = emptyMap()
@@ -239,7 +246,7 @@ class ContractStrictDecodeTest {
                 "user" to setOf("type", "message"),
                 "delta" to setOf("type", "text"),
                 "done" to setOf("type", "message"),
-                "error" to setOf("type", "code", "message", "kind"),
+                "error" to setOf("type", "code", "message", "kind", "retryable"),
             )
 
         val PUSH_KEYS =

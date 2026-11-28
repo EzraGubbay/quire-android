@@ -3,6 +3,7 @@ package com.ezragubbay.quire.core.network
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,14 +43,19 @@ private fun toEvent(obj: JsonObject): ChatEvent? =
         "user" -> ChatEvent.User(message(obj))
         "delta" -> ChatEvent.Delta(obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty())
         "done" -> ChatEvent.Done(message(obj))
-        "error" ->
-            ChatEvent.Error(
-                code = ErrorCode.fromWire(obj["code"]?.jsonPrimitive?.contentOrNull),
-                kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull,
-                message = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            )
+        "error" -> errorEvent(obj)
         else -> null
     }
+
+private fun errorEvent(obj: JsonObject): ChatEvent.Error {
+    val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull
+    return ChatEvent.Error(
+        code = ErrorCode.fromWire(obj["code"]?.jsonPrimitive?.contentOrNull),
+        kind = kind,
+        message = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        retryable = (obj["retryable"] as? JsonPrimitive)?.booleanOrNull ?: ChatEvent.legacyRetryable(kind),
+    )
+}
 
 private fun message(obj: JsonObject): ChatMessageDto =
     QuireJson.decodeFromJsonElement(ChatMessageDto.serializer(), obj.getValue("message"))
