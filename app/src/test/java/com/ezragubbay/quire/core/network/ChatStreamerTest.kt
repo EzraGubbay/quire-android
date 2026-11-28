@@ -89,6 +89,26 @@ class ChatStreamerTest {
             val events = streamer.ask("sig", "t1", "q").toList()
             val e = events.single() as ChatEvent.Error
             assertEquals(ErrorCode.AiUnavailable, e.code)
+            assertFalse(e.retryable)
+        }
+
+    @Test
+    fun preStreamEnvelopeWithoutRetryableUsesLegacyRule() =
+        runBlocking {
+            server.enqueue(
+                MockResponse().setResponseCode(503).setBody("""{"error":{"code":"ai_unavailable","message":"m"}}"""),
+            )
+            val e = streamer.ask("sig", "t1", "q").toList().single() as ChatEvent.Error
+            assertEquals(ErrorCode.AiUnavailable, e.code)
+            assertTrue(e.retryable)
+        }
+
+    @Test
+    fun preStreamNonJsonBodyIsRetryable() =
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(502).setBody("<html>bad gateway</html>"))
+            val e = streamer.ask("sig", "t1", "q").toList().single() as ChatEvent.Error
+            assertEquals(ErrorCode.Internal, e.code)
             assertTrue(e.retryable)
         }
 

@@ -9,7 +9,7 @@ class ChatErrorMappingTest {
     private fun failure(
         code: ErrorCode,
         kind: String?,
-    ) = ChatEvent.Error(code, kind, "m").toFailure()
+    ) = ChatEvent.Error(code, kind, "m", retryable = true).toFailure()
 
     @Test
     fun budgetKind_winsOverCode() = assertEquals(ChatFailure.Budget, failure(ErrorCode.RateLimited, "budget"))

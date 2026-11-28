@@ -50,7 +50,16 @@ class ChatStreamer
         private suspend fun kotlinx.coroutines.channels.ProducerScope<ChatEvent>.readBody(body: ResponseBody) {
             try {
                 val terminal = parseChatStream(body.source()) { send(it) }
-                if (!terminal) send(ChatEvent.Error(ErrorCode.Internal, ChatEvent.KIND_NETWORK, "Stream ended early"))
+                if (!terminal) {
+                    send(
+                        ChatEvent.Error(
+                            ErrorCode.Internal,
+                            ChatEvent.KIND_NETWORK,
+                            "Stream ended early",
+                            retryable = true,
+                        ),
+                    )
+                }
             } catch (e: IOException) {
                 // Also thrown after a cancel-induced close; send on a closed channel is a no-op via trySend.
                 trySend(networkError(e))
@@ -65,7 +74,7 @@ class ChatStreamer
         }
 
         private fun networkError(e: IOException) =
-            ChatEvent.Error(ErrorCode.Internal, ChatEvent.KIND_NETWORK, e.message.orEmpty())
+            ChatEvent.Error(ErrorCode.Internal, ChatEvent.KIND_NETWORK, e.message.orEmpty(), retryable = true)
 
         private fun Response<ResponseBody>.toPreStreamError(): ChatEvent.Error {
             val envelope =
@@ -85,7 +94,12 @@ class ChatStreamer
                     code() == HTTP_TOO_MANY -> ErrorCode.RateLimited
                     else -> ErrorCode.Internal
                 }
-            return ChatEvent.Error(code, null, envelope?.message.orEmpty())
+            return ChatEvent.Error(
+                code,
+                null,
+                envelope?.message.orEmpty(),
+                envelope?.retryable ?: ChatEvent.legacyRetryable(null),
+            )
         }
 
         private companion object {
