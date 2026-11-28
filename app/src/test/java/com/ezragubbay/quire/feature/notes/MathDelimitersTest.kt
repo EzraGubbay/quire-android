@@ -18,7 +18,7 @@ class MathDelimitersTest {
 
     @Test
     fun midParagraphDisplayMath_isLiftedOntoItsOwnLines() {
-        // The server's chat-stream-markdown contract fixture writes the block equation mid-sentence like this.
+        // The server's postMessage.200.markdown contract fixture writes the block equation mid-sentence like this.
         assertEquals(
             "Convolution is defined as \n\n\$\$\n(f * g)(t)\n\$\$\n\nnext",
             normalizeMathDelimiters("Convolution is defined as \$\$ (f * g)(t) \$\$\n\nnext"),
