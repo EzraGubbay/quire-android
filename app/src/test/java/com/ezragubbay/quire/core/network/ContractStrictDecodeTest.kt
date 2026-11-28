@@ -65,6 +65,8 @@ class ContractStrictDecodeTest {
             "listFiles.200.json" to exact<List<CourseFileDto>>("listFiles.200.json"),
             "listMessages.200.json" to exact<List<ChatMessageDto>>("listMessages.200.json"),
             "listNotes.200.json" to exact<List<NoteDto>>("listNotes.200.json"),
+            "getOrCreateFileThread.200.json" to exact<ThreadDto>("getOrCreateFileThread.200.json"),
+            "getOrCreateFileThread.201.json" to exact<ThreadDto>("getOrCreateFileThread.201.json"),
             "listRecentThreads.200.json" to exact<List<ThreadDto>>("listRecentThreads.200.json"),
             "listThreads.200.json" to exact<List<ThreadDto>>("listThreads.200.json"),
             "listSessions.200.json" to exact<List<CourseSessionDto>>("listSessions.200.json"),
