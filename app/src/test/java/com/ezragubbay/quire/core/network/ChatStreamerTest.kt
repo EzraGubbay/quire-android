@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -11,6 +12,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -26,16 +28,19 @@ class ChatStreamerTest {
         streamer = streamer(60_000L)
     }
 
-    private fun streamer(idle: Long) =
-        ChatStreamer(
-            QuireClientFactory.chatStreamApi(
-                FakeServerConfig(server.url("/").toString()),
-                FakeTokenProvider("tok"),
-                SessionEvents(),
-                NetworkOptions(allowCleartextLocal = true),
-                idle,
-            ),
-        )
+    private fun streamer(
+        idle: Long = 60_000L,
+        backoff: List<Long> = FAST,
+    ) = ChatStreamer(
+        QuireClientFactory.chatStreamApi(
+            FakeServerConfig(server.url("/").toString()),
+            FakeTokenProvider("tok"),
+            SessionEvents(),
+            NetworkOptions(allowCleartextLocal = true),
+            idle,
+        ),
+        backoff,
+    )
 
     @After
     fun tearDown() = server.shutdown()
@@ -149,9 +154,83 @@ class ChatStreamerTest {
     fun preStream429MapsRateLimitedRetryable() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(429).setBody(fixture("error.rate_limited.json")))
+            val e = streamer(backoff = emptyList()).ask("sig", "t1", "q", KEY).toList().single() as ChatEvent.Error
+            assertEquals(ErrorCode.RateLimited, e.code)
+            assertTrue(e.retryable)
+        }
+
+    private fun busy() = MockResponse().setResponseCode(429).setBody(fixture("error.rate_limited.json"))
+
+    @Test
+    fun preStream429BacksOffAndResendsSameRequest() =
+        runBlocking {
+            server.enqueue(busy())
+            server.enqueue(busy())
+            server.enqueue(ndjson("postMessage.200.normal.ndjson"))
+            val events = streamer.ask("sig", "t1", "q", KEY).toList()
+            assertEquals(listOf("User", "Delta", "Delta", "Done"), events.map { it::class.simpleName })
+            assertEquals(3, server.requestCount)
+            repeat(3) {
+                val req = server.takeRequest()
+                assertEquals(KEY, req.getHeader("Idempotency-Key"))
+                assertEquals("""{"question":"q"}""", req.body.readUtf8())
+            }
+        }
+
+    @Test
+    fun preStream429GivesUpAfterTheSchedule() =
+        runBlocking {
+            repeat(5) { server.enqueue(busy()) }
             val e = streamer.ask("sig", "t1", "q", KEY).toList().single() as ChatEvent.Error
             assertEquals(ErrorCode.RateLimited, e.code)
             assertTrue(e.retryable)
+            assertEquals(5, server.requestCount)
+        }
+
+    @Test
+    fun preStream429NotRetryableIsNotResent() =
+        runBlocking {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(429)
+                    .setBody("""{"error":{"code":"rate_limited","message":"m","retryable":false}}"""),
+            )
+            val e = streamer.ask("sig", "t1", "q", KEY).toList().single() as ChatEvent.Error
+            assertFalse(e.retryable)
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun retryLastBacksOffToo() =
+        runBlocking {
+            server.enqueue(busy())
+            server.enqueue(ndjson("postMessage.200.normal.ndjson"))
+            val events = streamer.retryLast("sig", "t1").toList()
+            assertEquals(listOf("User", "Delta", "Delta", "Done"), events.map { it::class.simpleName })
+            repeat(2) {
+                val req = server.takeRequest()
+                assertEquals("""{"retry":true}""", req.body.readUtf8())
+                assertEquals(null, req.getHeader("Idempotency-Key"))
+            }
+        }
+
+    @Test
+    fun midStreamRateLimitedErrorIsNotResent() =
+        runBlocking {
+            server.enqueue(ndjson("postMessage.200.error-budget.ndjson"))
+            val last = streamer.ask("sig", "t1", "q", KEY).toList().last() as ChatEvent.Error
+            assertEquals(ErrorCode.RateLimited, last.code)
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun cancellingDuringBackoffSendsNoMoreRequests() =
+        runBlocking {
+            server.enqueue(busy())
+            val result =
+                withTimeoutOrNull(500) { streamer(backoff = listOf(60_000L)).ask("sig", "t1", "q", KEY).toList() }
+            assertNull(result)
+            assertEquals(1, server.requestCount)
         }
 
     @Test
@@ -194,6 +273,7 @@ class ChatStreamerTest {
         }
 
     private companion object {
+        val FAST = listOf(10L, 10L, 10L, 10L)
         const val KEY = "5b0c1d2e-3f40-4a51-8b62-73849a5b6c7d"
     }
 }

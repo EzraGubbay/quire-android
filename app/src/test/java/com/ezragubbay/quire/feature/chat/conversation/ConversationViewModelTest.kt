@@ -8,11 +8,14 @@ import com.ezragubbay.quire.core.network.ErrorCode
 import com.ezragubbay.quire.core.network.MessageFailureDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -32,6 +35,7 @@ class ConversationViewModelTest {
         var history: ApiResult<List<ChatMessageDto>> = ApiResult.Success(emptyList()),
     ) : ConversationSource {
         var stream = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
+        var streamOverride: Flow<ChatEvent>? = null
         val asked = mutableListOf<String>()
         val keys = mutableListOf<String>()
         var retriedLast = 0
@@ -55,7 +59,7 @@ class ConversationViewModelTest {
         ): Flow<ChatEvent> {
             asked += question
             keys += idempotencyKey
-            return stream
+            return streamOverride ?: stream
         }
 
         override fun retryLastQuestion(
@@ -603,6 +607,31 @@ class ConversationViewModelTest {
             assertEquals(listOf("Q1", "Q2", "Q2"), source.asked)
             assertEquals(source.keys[1], source.keys[2])
             assertTrue(source.keys[1] != source.keys[0])
+        }
+
+    @Test
+    fun slowAnswer_keepsSpinner_untilFirstEvent() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            source.streamOverride =
+                flow {
+                    delay(5_000)
+                    emit(ChatEvent.Done(msg("a", "assistant", "late")))
+                }
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q")
+            advanceTimeBy(4_000)
+            assertTrue(vm.state.value.streaming)
+            assertNull(vm.state.value.error)
+            assertFalse(vm.state.value.canSend)
+            advanceUntilIdle()
+            assertFalse(vm.state.value.streaming)
+            assertEquals(
+                listOf("Q", "late"),
+                vm.state.value.bubbles
+                    .map { it.text },
+            )
         }
 
     @Test

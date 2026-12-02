@@ -2,6 +2,7 @@ package com.ezragubbay.quire.core.network
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
@@ -16,13 +17,19 @@ import javax.inject.Inject
  * Turns the streaming ask call into a cold, cancellable `Flow<ChatEvent>`. Each collection issues one HTTP call;
  * cancelling the collector closes the response body, which cancels the connection. Pre-stream HTTP failures and
  * mid-stream I/O failures surface as a terminal [ChatEvent.Error] (never an exception). A question carries an
- * `Idempotency-Key`: sending the same key and question again never stores or answers it twice.
+ * `Idempotency-Key`: sending the same key and question again never stores or answers it twice. A pre-stream 429
+ * the server marks retryable means the first attempt is still running: the identical request is re-sent after a
+ * short backoff ([BUSY_BACKOFF_MS]) while the collector just waits. Errors that arrive inside a stream are never
+ * auto-retried; the user decides.
  */
 class ChatStreamer
-    @Inject
-    constructor(
+    internal constructor(
         private val api: ChatStreamApi,
+        private val busyBackoffMs: List<Long>,
     ) {
+        @Inject
+        constructor(api: ChatStreamApi) : this(api, BUSY_BACKOFF_MS)
+
         fun ask(
             courseSlug: String,
             threadId: String,
@@ -38,25 +45,44 @@ class ChatStreamer
 
         private fun stream(newCall: () -> Call<ResponseBody>): Flow<ChatEvent> =
             channelFlow {
-                val call = newCall()
-                val response =
-                    try {
-                        call.execute()
-                    } catch (e: IOException) {
-                        send(networkError(e))
-                        return@channelFlow
-                    }
-                val body = response.body()
-                if (!response.isSuccessful || body == null) {
-                    send(response.toPreStreamError())
-                    return@channelFlow
-                }
+                val (call, body) = executeUntilNotBusy(newCall) ?: return@channelFlow
                 launch(Dispatchers.IO) { readBody(body) }
                 // On collector cancellation, cancel the CALL (not body.close()): it closes the socket and makes
                 // the blocked reader throw, WITHOUT okio draining the chunked body on this thread while the
                 // reader still holds the same source's AsyncTimeout (that drain caused "Unbalanced enter/exit").
                 awaitClose { call.cancel() }
             }.flowOn(Dispatchers.IO)
+
+        /**
+         * Executes [newCall], re-sending it (a fresh call, so the same key and body) while the server answers a
+         * retryable 429 and the backoff schedule lasts. Returns the call and its stream body, or null after sending
+         * the terminal error.
+         */
+        @Suppress("ReturnCount") // three exits of one retry loop: network error, success, terminal error
+        private suspend fun kotlinx.coroutines.channels.ProducerScope<ChatEvent>.executeUntilNotBusy(
+            newCall: () -> Call<ResponseBody>,
+        ): Pair<Call<ResponseBody>, ResponseBody>? {
+            var attempt = 0
+            while (true) {
+                val call = newCall()
+                val response =
+                    try {
+                        call.execute()
+                    } catch (e: IOException) {
+                        send(networkError(e))
+                        return null
+                    }
+                val body = response.body()
+                if (response.isSuccessful && body != null) return call to body
+                val error = response.toPreStreamError()
+                if (response.code() == HTTP_TOO_MANY && error.retryable && attempt < busyBackoffMs.size) {
+                    delay(busyBackoffMs[attempt++])
+                } else {
+                    send(error)
+                    return null
+                }
+            }
+        }
 
         private suspend fun kotlinx.coroutines.channels.ProducerScope<ChatEvent>.readBody(body: ResponseBody) {
             try {
@@ -113,10 +139,16 @@ class ChatStreamer
             )
         }
 
-        private companion object {
-            const val HTTP_BAD_REQUEST = 400
-            const val HTTP_UNAUTHORIZED = 401
-            const val HTTP_NOT_FOUND = 404
-            const val HTTP_TOO_MANY = 429
+        companion object {
+            /**
+             * Waits before re-sending a request the server answered 429 because its first attempt is still running:
+             * at most 5 requests, about 15 s.
+             */
+            val BUSY_BACKOFF_MS = listOf(1_000L, 2_000L, 4_000L, 8_000L)
+
+            private const val HTTP_BAD_REQUEST = 400
+            private const val HTTP_UNAUTHORIZED = 401
+            private const val HTTP_NOT_FOUND = 404
+            private const val HTTP_TOO_MANY = 429
         }
     }
