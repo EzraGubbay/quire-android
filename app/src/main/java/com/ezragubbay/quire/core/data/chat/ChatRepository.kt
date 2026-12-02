@@ -59,4 +59,10 @@ class ChatRepository
             question: String,
             idempotencyKey: String,
         ): Flow<ChatEvent> = streamer.ask(slug, threadId, question, idempotencyKey)
+
+        /** Asks the server to retry the thread's last question, without a new user message or a key. */
+        fun retryLastQuestion(
+            slug: String,
+            threadId: String,
+        ): Flow<ChatEvent> = streamer.retryLast(slug, threadId)
     }

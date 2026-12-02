@@ -95,12 +95,17 @@ internal fun failureOf(
         else -> ChatFailure.Provider
     }
 
-/** How the live failed question is re-asked: the same keyed request. */
+/**
+ * How the live failed question is re-asked: the same keyed request, or the server's retry of the thread's last
+ * question when no key is known.
+ */
 private sealed interface PendingAsk {
     data class Question(
         val text: String,
         val idempotencyKey: String,
     ) : PendingAsk
+
+    data object LastQuestion : PendingAsk
 }
 
 internal fun ChatEvent.Error.toFailure(): ChatFailure = failureOf(code, kind)
@@ -117,6 +122,11 @@ interface ConversationSource {
         threadId: String,
         question: String,
         idempotencyKey: String,
+    ): Flow<ChatEvent>
+
+    fun retryLastQuestion(
+        slug: String,
+        threadId: String,
     ): Flow<ChatEvent>
 
     /** Whether the server is reachable, re-checked periodically; `false` puts the screen in its offline state. */
@@ -143,6 +153,11 @@ class RepositoryConversationSource
             question: String,
             idempotencyKey: String,
         ) = repository.sendMessage(slug, threadId, question, idempotencyKey)
+
+        override fun retryLastQuestion(
+            slug: String,
+            threadId: String,
+        ) = repository.retryLastQuestion(slug, threadId)
 
         override fun observeReachable(
             slug: String,
@@ -239,7 +254,9 @@ class ConversationViewModel
         /**
          * Re-asks the failed question without a second user bubble; the failed (partial) assistant bubble is dropped
          * and replaced by the fresh stream. No-op unless the server marked the last failure retryable: either the
-         * live one, or the last message loaded from history.
+         * live one, or the last message loaded from history. A live failure re-sends the same keyed request; a
+         * failed answer from history asks the server to retry the thread's last question (no key is known after a
+         * reload).
          */
         fun retry() {
             val s = _state.value
@@ -252,11 +269,10 @@ class ConversationViewModel
         }
 
         private fun retryFromHistory(history: List<Bubble>) {
-            val question = history.dropLast(1).lastOrNull { it.role == Role.User }?.text ?: return
-            val ask = PendingAsk.Question(question, UUID.randomUUID().toString())
-            pending = ask
+            if (history.dropLast(1).none { it.role == Role.User }) return
+            pending = PendingAsk.LastQuestion
             _state.update { it.copy(history = it.history.dropLast(1), streaming = true) }
-            ask(ask)
+            ask(PendingAsk.LastQuestion)
         }
 
         private fun retryLive() {
@@ -275,6 +291,7 @@ class ConversationViewModel
                     when (ask) {
                         is PendingAsk.Question ->
                             source.sendMessage(slug, threadId, ask.text, ask.idempotencyKey).collect(::onEvent)
+                        PendingAsk.LastQuestion -> source.retryLastQuestion(slug, threadId).collect(::onEvent)
                     }
                 }
         }

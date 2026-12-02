@@ -82,6 +82,18 @@ class ChatStreamerTest {
         }
 
     @Test
+    fun retryLastSendsRetryBodyWithoutKey() =
+        runBlocking {
+            server.enqueue(ndjson("postMessage.200.normal.ndjson"))
+            val events = streamer.retryLast("sig", "t1").toList()
+            assertEquals(listOf("User", "Delta", "Delta", "Done"), events.map { it::class.simpleName })
+            val req = server.takeRequest()
+            assertEquals("/api/mobile/v1/courses/sig/threads/t1/messages", req.path)
+            assertEquals("""{"retry":true}""", req.body.readUtf8())
+            assertEquals(null, req.getHeader("Idempotency-Key"))
+        }
+
+    @Test
     fun deltasArriveIncrementallyBeforeStreamEnds() =
         runBlocking {
             server.enqueue(ndjson("postMessage.200.normal.ndjson", throttle = true))

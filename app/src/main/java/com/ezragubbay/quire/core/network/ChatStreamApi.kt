@@ -30,4 +30,16 @@ interface ChatStreamApi {
         @Body body: PostMessageRequest,
         @Header("Idempotency-Key") idempotencyKey: String?,
     ): Call<ResponseBody>
+
+    /**
+     * `{retry:true}`: re-asks the thread's last question without a new user message. Never carries an
+     * Idempotency-Key (the server rejects the pair).
+     */
+    @Streaming
+    @POST("courses/{course}/threads/{threadId}/messages")
+    fun retryLast(
+        @Path("course") courseSlug: String,
+        @Path("threadId") threadId: String,
+        @Body body: PostMessageRetryRequest,
+    ): Call<ResponseBody>
 }

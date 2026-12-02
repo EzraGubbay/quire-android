@@ -34,6 +34,7 @@ class ConversationViewModelTest {
         var stream = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
         val asked = mutableListOf<String>()
         val keys = mutableListOf<String>()
+        var retriedLast = 0
         val reachable = MutableStateFlow(true)
 
         override fun observeReachable(
@@ -54,6 +55,14 @@ class ConversationViewModelTest {
         ): Flow<ChatEvent> {
             asked += question
             keys += idempotencyKey
+            return stream
+        }
+
+        override fun retryLastQuestion(
+            slug: String,
+            threadId: String,
+        ): Flow<ChatEvent> {
+            retriedLast++
             return stream
         }
     }
@@ -141,7 +150,7 @@ class ConversationViewModelTest {
         msg("2", "assistant", "", error = "m", failure = MessageFailureDto("internal", "m", true, null))
 
     @Test
-    fun historyRetry_reasksPrecedingQuestion_dropsFailedBubble() =
+    fun historyRetry_asksServerToRetry_withoutKey_dropsFailedBubble() =
         runTest(dispatcher) {
             val source = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), failedInternal())))
             val vm = vm(source)
@@ -149,7 +158,9 @@ class ConversationViewModelTest {
             assertTrue(vm.state.value.historyRetryable)
             vm.retry()
             advanceUntilIdle()
-            assertEquals(listOf("Q"), source.asked)
+            assertEquals(1, source.retriedLast)
+            assertTrue(source.asked.isEmpty())
+            assertTrue(source.keys.isEmpty())
             assertEquals(
                 listOf("Q"),
                 vm.state.value.bubbles
@@ -164,12 +175,13 @@ class ConversationViewModelTest {
                 vm.state.value.bubbles
                     .map { it.text },
             )
-            // A later live failure re-asks "Q": proves the history retry recorded it as the last question.
+            // A later live failure retries the server-side again: no keyed question exists for this turn.
             source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "m", retryable = true))
             advanceUntilIdle()
             vm.retry()
             advanceUntilIdle()
-            assertEquals(listOf("Q", "Q"), source.asked)
+            assertEquals(2, source.retriedLast)
+            assertTrue(source.asked.isEmpty())
         }
 
     @Test
@@ -183,6 +195,7 @@ class ConversationViewModelTest {
             vm1.retry()
             advanceUntilIdle()
             assertTrue(s1.asked.isEmpty())
+            assertEquals(0, s1.retriedLast)
 
             val terminal =
                 msg(
@@ -198,6 +211,7 @@ class ConversationViewModelTest {
             vm2.retry()
             advanceUntilIdle()
             assertTrue(s2.asked.isEmpty())
+            assertEquals(0, s2.retriedLast)
 
             val s3 = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), failedInternal())))
             val vm3 = vm(s3)
@@ -207,11 +221,25 @@ class ConversationViewModelTest {
             vm3.retry()
             advanceUntilIdle()
             assertTrue(s3.asked.isEmpty())
+            assertEquals(0, s3.retriedLast)
             s3.reachable.value = true
             advanceUntilIdle()
             vm3.send("Live")
             advanceUntilIdle()
             assertFalse(vm3.state.value.historyRetryable)
+        }
+
+    @Test
+    fun historyRetry_withoutPrecedingQuestion_isNoOp() =
+        runTest(dispatcher) {
+            val source = FakeSource(ApiResult.Success(listOf(failedInternal())))
+            val vm = vm(source)
+            advanceUntilIdle()
+            val before = vm.state.value.bubbles
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(0, source.retriedLast)
+            assertEquals(before, vm.state.value.bubbles)
         }
 
     @Test

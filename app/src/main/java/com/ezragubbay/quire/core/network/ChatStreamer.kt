@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import okhttp3.ResponseBody
+import retrofit2.Call
 import retrofit2.Response
 import java.io.IOException
 import javax.inject.Inject
@@ -27,9 +28,17 @@ class ChatStreamer
             threadId: String,
             question: String,
             idempotencyKey: String?,
-        ): Flow<ChatEvent> =
+        ): Flow<ChatEvent> = stream { api.ask(courseSlug, threadId, PostMessageRequest(question), idempotencyKey) }
+
+        /** Re-asks the thread's last question (`{retry:true}`), without a new user message and without a key. */
+        fun retryLast(
+            courseSlug: String,
+            threadId: String,
+        ): Flow<ChatEvent> = stream { api.retryLast(courseSlug, threadId, PostMessageRetryRequest(retry = true)) }
+
+        private fun stream(newCall: () -> Call<ResponseBody>): Flow<ChatEvent> =
             channelFlow {
-                val call = api.ask(courseSlug, threadId, PostMessageRequest(question), idempotencyKey)
+                val call = newCall()
                 val response =
                     try {
                         call.execute()
