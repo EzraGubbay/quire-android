@@ -18,10 +18,15 @@ import com.ezragubbay.quire.testing.SessionSeedRule
 import com.ezragubbay.quire.testing.Smoke
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 /**
  * Epic e2e journey for QMOB-E6 (AI chat: thread lists, the streaming conversation, citations,
@@ -73,6 +78,9 @@ import org.junit.runner.RunWith
  *    offline composer banner.
  *  - A2 (failed history answer): a failed answer loaded from history shows its error, with Retry on the last
  *    message when the server marks it retryable.
+ *  - A3 (idempotent retry): a retried question carries the same Idempotency-Key; a Retry on a failed history
+ *    answer sends `{"retry":true}` without a key; a busy 429 is retried with the spinner up; a replayed answer
+ *    settles like a live one with no duplicate user bubble.
  *  - #49 (S6, ask about this document): viewer 'Ask' opens the document-scoped chat (the last Ignore
  *    removed, closing the epic); document threads carry a badge in the list.
  */
@@ -284,12 +292,68 @@ class ChatJourneyTest {
         composeRule.onNodeWithTag("message-assistant-1").assertIsDisplayed()
         composeRule.onNodeWithTag("action-retry").assertIsDisplayed()
 
-        // ...retry re-asks the same question (`POST .../messages` carries only `question`; no retry
-        // field in the contract) without adding a duplicate user bubble, and the fresh stream completes.
+        // ...retry re-sends the same question with the same Idempotency-Key, so the server never stores it
+        // twice (and no duplicate user bubble is added), and the fresh stream completes.
+        val first = awaitPostMessages()
         server.enqueueNdjsonFixture(CHAT_STREAM_NORMAL)
         composeRule.onNodeWithTag("action-retry").performClick()
         awaitTag("answer-markdown")
         composeRule.onNodeWithTag("answer-markdown").assertIsDisplayed()
+        val second = awaitPostMessages()
+        val key = first.getHeader("Idempotency-Key")
+        assertFalse(key.isNullOrBlank())
+        UUID.fromString(key)
+        assertEquals(key, second.getHeader("Idempotency-Key"))
+        assertEquals(first.body.readUtf8(), second.body.readUtf8())
+    }
+
+    @Test
+    fun stream_inFlight429_backsOffWithSameKey_thenStreams() {
+        enqueueCourses()
+        server.enqueueFixture(CHAT_THREADS_RECENT)
+        server.enqueueFixture(CHAT_MESSAGES_EMPTY)
+        server.enqueueFixture(ERROR_BUSY, code = 429)
+        server.enqueueNdjsonFixture(CHAT_STREAM_NORMAL)
+        launch()
+        openChatsTab()
+        awaitTag("thread-list")
+        composeRule.onNodeWithTag("thread-row-$THREAD_ID").performClick()
+        awaitTag("chat-input")
+        composeRule.onNodeWithTag("chat-input").performTextInput("What is convolution?")
+        composeRule.onNodeWithTag("action-send").performClick()
+
+        // The busy answer is retried automatically while the spinner stays up; no error is shown.
+        awaitTag("action-stop")
+        awaitTag("answer-markdown")
+        composeRule.onNodeWithTag("chat-error").assertDoesNotExist()
+        val first = awaitPostMessages()
+        val second = awaitPostMessages()
+        assertFalse(first.getHeader("Idempotency-Key").isNullOrBlank())
+        assertEquals(first.getHeader("Idempotency-Key"), second.getHeader("Idempotency-Key"))
+    }
+
+    @Test
+    fun stream_retryAfterDrop_replayedAnswer_settles_noDuplicateUserBubble() {
+        enqueueCourses()
+        server.enqueueFixture(CHAT_THREADS_RECENT)
+        server.enqueueFixture(CHAT_MESSAGES_EMPTY)
+        server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_MIDSTREAM)
+        launch()
+        openChatsTab()
+        awaitTag("thread-list")
+        composeRule.onNodeWithTag("thread-row-$THREAD_ID").performClick()
+        awaitTag("chat-input")
+        composeRule.onNodeWithTag("chat-input").performTextInput("What is convolution?")
+        composeRule.onNodeWithTag("action-send").performClick()
+        awaitTag("chat-error")
+
+        // The answer finished while the connection was down: Retry gets the stored [user, done] replay.
+        server.enqueueNdjsonFixture(CHAT_STREAM_REPLAY)
+        composeRule.onNodeWithTag("action-retry").performClick()
+        awaitTag("answer-markdown")
+        composeRule.onNodeWithTag("message-user-0").assertIsDisplayed()
+        composeRule.onNodeWithTag("message-user-2").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat-error").assertDoesNotExist()
     }
 
     // un-ignored by QMOB-E6-S5 (#48)
@@ -354,6 +418,10 @@ class ChatJourneyTest {
         composeRule.onNodeWithTag("action-retry").performClick()
         awaitTag("answer-markdown")
         composeRule.onNodeWithTag("answer-markdown").assertIsDisplayed()
+        // No key is known after a reload, so the app asks the server to retry the thread's last question.
+        val post = awaitPostMessages()
+        assertEquals("""{"retry":true}""", post.body.readUtf8())
+        assertNull(post.getHeader("Idempotency-Key"))
     }
 
     // un-ignored by QMOB-E6-S5 (#48)
@@ -481,6 +549,17 @@ class ChatJourneyTest {
         composeRule.onNodeWithTag("file-row-$LECTURE_FILE_ID").performClick()
     }
 
+    /**
+     * The next recorded `POST .../messages`: the history GET and `/me` pings share the recorder and also end in
+     * `/messages` or are recorded, so skip everything that is not a POST.
+     */
+    private fun awaitPostMessages(): RecordedRequest {
+        while (true) {
+            val request = server.takeRequest(TIMEOUT_SECONDS)
+            if (request.method == "POST" && request.path?.endsWith("/messages") == true) return request
+        }
+    }
+
     /** Waits until at least one node with [tag] is present (async Room / network / stream settle). */
     private fun awaitTag(tag: String) {
         composeRule.waitUntil(TIMEOUT_MS) {
@@ -490,6 +569,7 @@ class ChatJourneyTest {
 
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        const val TIMEOUT_SECONDS = 10L
         const val COURSE_SLUG = "signals-and-systems"
         const val THREAD_ID = "a3c5d7e9-1b2d-4f60-9a8b-7c6d5e4f3a2b"
         const val DOC_THREAD_ID = "b4d6e8f0-2c3e-4a71-8b9c-6d5e4f3a2b1c"
@@ -508,6 +588,8 @@ class ChatJourneyTest {
         const val CHAT_STREAM_MARKDOWN = "chat-stream-markdown.ndjson"
         const val CHAT_STREAM_ERROR_MIDSTREAM = "chat-stream-error-midstream.ndjson"
         const val CHAT_STREAM_ERROR_BUDGET = "chat-stream-error-budget.ndjson"
+        const val CHAT_STREAM_REPLAY = "chat-stream-replay.ndjson"
         const val ERROR_AI_UNAVAILABLE = "error-ai-unavailable.json"
+        const val ERROR_BUSY = "error-busy.json"
     }
 }

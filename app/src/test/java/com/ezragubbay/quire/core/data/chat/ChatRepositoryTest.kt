@@ -7,6 +7,7 @@ import com.ezragubbay.quire.core.network.ChatMessageDto
 import com.ezragubbay.quire.core.network.ChatStreamApi
 import com.ezragubbay.quire.core.network.ChatStreamer
 import com.ezragubbay.quire.core.network.PostMessageRequest
+import com.ezragubbay.quire.core.network.PostMessageRetryRequest
 import com.ezragubbay.quire.core.network.ThreadDto
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -66,13 +67,28 @@ private class FakeStreamApi(
     private val body: String,
 ) : ChatStreamApi {
     var last: Triple<String, String, String>? = null
+    var lastKey: String? = null
+    var retried = 0
 
     override fun ask(
         courseSlug: String,
         threadId: String,
         body: PostMessageRequest,
+        idempotencyKey: String?,
     ): retrofit2.Call<okhttp3.ResponseBody> {
         last = Triple(courseSlug, threadId, body.question)
+        lastKey = idempotencyKey
+        return retrofit2.mock.Calls.response(
+            Response.success(this.body.toResponseBody("application/x-ndjson".toMediaType())),
+        )
+    }
+
+    override fun retryLast(
+        courseSlug: String,
+        threadId: String,
+        body: PostMessageRetryRequest,
+    ): retrofit2.Call<okhttp3.ResponseBody> {
+        retried++
         return retrofit2.mock.Calls.response(
             Response.success(this.body.toResponseBody("application/x-ndjson".toMediaType())),
         )
@@ -118,9 +134,19 @@ class ChatRepositoryTest {
                     """{"type":"error","code":"rate_limited","message":"m","kind":"budget"}""",
                 )
             val stream = FakeStreamApi(lines.joinToString("\n", postfix = "\n"))
-            val events = ChatRepository(api, ChatStreamer(stream)).sendMessage("sig", "t1", "q?").toList()
+            val events = ChatRepository(api, ChatStreamer(stream)).sendMessage("sig", "t1", "q?", "k1").toList()
             assertEquals(Triple("sig", "t1", "q?"), stream.last)
+            assertEquals("k1", stream.lastKey)
             assertEquals(ChatEvent.Delta("hi"), events[0])
             assertTrue(!(events[1] as ChatEvent.Error).retryable)
+        }
+
+    @Test
+    fun retryLastQuestionPostsRetry() =
+        runBlocking {
+            val stream = FakeStreamApi("""{"type":"delta","text":"hi"}""" + "\n")
+            val events = ChatRepository(api, ChatStreamer(stream)).retryLastQuestion("sig", "t1").toList()
+            assertEquals(1, stream.retried)
+            assertEquals(ChatEvent.Delta("hi"), events[0])
         }
 }

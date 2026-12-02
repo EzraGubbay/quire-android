@@ -60,6 +60,16 @@ data class PostMessageRequest(
     val question: String,
 )
 
+/**
+ * Asks the thread's last question again without storing a new user message (contract 1.5.0 documents it; every 1.x
+ * server accepts it). Never sent with an Idempotency-Key. [retry] has no default because [QuireJson] does not
+ * encode defaults.
+ */
+@Serializable
+data class PostMessageRetryRequest(
+    val retry: Boolean,
+)
+
 /** Canonical `mobile-v1` `ErrorCode` enum. [Unknown] only covers a future server value outside the enum. */
 enum class ErrorCode(
     val wire: String,
