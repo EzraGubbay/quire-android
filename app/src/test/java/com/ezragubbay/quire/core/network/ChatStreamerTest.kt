@@ -61,6 +61,18 @@ class ChatStreamerTest {
         }
 
     @Test
+    fun replayStreamYieldsUserThenDone() =
+        runBlocking {
+            server.enqueue(ndjson("postMessage.200.replay.ndjson").setHeader("Idempotent-Replayed", "true"))
+            val events = streamer.ask("sig", "t1", "What is convolution?").toList()
+            assertEquals(listOf("User", "Done"), events.map { it::class.simpleName })
+            assertEquals(
+                "Convolution slides one signal over another [1].",
+                (events.last() as ChatEvent.Done).message.content,
+            )
+        }
+
+    @Test
     fun deltasArriveIncrementallyBeforeStreamEnds() =
         runBlocking {
             server.enqueue(ndjson("postMessage.200.normal.ndjson", throttle = true))
