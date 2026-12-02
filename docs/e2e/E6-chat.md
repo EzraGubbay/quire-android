@@ -24,8 +24,8 @@ the gate; streaming cases `waitUntil` the settled answer.
    the **PDF viewer at the cited page** through the open-file flow. The **Sources** list under the answer
    lists every cited item, and each openable one can be tapped.
 7. Failures are shown in plain words with the right action: a **mid-stream error** keeps the partial
-   text and offers **Retry** (retry re-asks the same question — `POST .../messages` carries only
-   `question`, there is no retry field — without a duplicate user bubble, and succeeds); **budget
+   text and offers **Retry** (retry re-sends the same question with the same `Idempotency-Key`, a failed
+   answer loaded from history retries with `{"retry": true}` and no key, without a duplicate user bubble, and succeeds); **budget
    reached** is terminal (no Retry); **503 `ai_unavailable`** (AI not configured) is shown; **offline**
    disables the composer behind a banner and the cached thread list stays readable.
 8. From the viewer, **Ask about this document** opens the document-scoped chat, reusing the most recent
@@ -51,6 +51,13 @@ Shapes mirror the real `mobile-v1` chat contract merged in E1 (`docs/api/mobile-
 | `POST .../messages` → NDJSON, terminal `error` (`kind:"budget"`) | `chat-stream-error-budget.ndjson` |
 | `POST .../messages` → `503` envelope | `error-ai-unavailable.json` |
 | `POST .../messages` → `429` envelope | `error-rate-limited.json` (shared) |
+| `POST .../messages` → `429` busy envelope (`retryable: true`) | `error-busy.json` |
+| `POST .../messages` → NDJSON, replay (`user`, `done`) | `chat-stream-replay.ndjson` |
+
+A question is posted with an `Idempotency-Key` header (contract 1.5.0): re-sending the same key and question never
+stores or answers it twice. While the first attempt is still running the server answers a retryable `429`, which the
+app re-sends with the same key after a short backoff; a finished turn is replayed as `user` then `done`
+(`Idempotent-Replayed: true`) with no deltas and settles like a live answer.
 
 The streaming POST body is `application/x-ndjson`: one JSON event per line, `type: user | delta |
 done | error`. `user` is first, then zero or more `delta` (`{ text }`), then `done`
