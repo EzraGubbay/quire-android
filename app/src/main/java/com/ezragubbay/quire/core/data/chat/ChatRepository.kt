@@ -50,11 +50,13 @@ class ChatRepository
         /**
          * Cold stream of one answer. Stop it by cancelling the collecting coroutine (the HTTP call is dropped; the
          * caller keeps the partial text it accumulated from [ChatEvent.Delta]s). Retry = call again with the same
-         * question (the POST carries only `question`).
+         * question **and the same key** (the server replays, re-runs or reports it still running instead of storing
+         * the question twice).
          */
         fun sendMessage(
             slug: String,
             threadId: String,
             question: String,
-        ): Flow<ChatEvent> = streamer.ask(slug, threadId, question)
+            idempotencyKey: String,
+        ): Flow<ChatEvent> = streamer.ask(slug, threadId, question, idempotencyKey)
     }

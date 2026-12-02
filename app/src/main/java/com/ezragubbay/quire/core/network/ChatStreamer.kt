@@ -14,7 +14,8 @@ import javax.inject.Inject
 /**
  * Turns the streaming ask call into a cold, cancellable `Flow<ChatEvent>`. Each collection issues one HTTP call;
  * cancelling the collector closes the response body, which cancels the connection. Pre-stream HTTP failures and
- * mid-stream I/O failures surface as a terminal [ChatEvent.Error] (never an exception).
+ * mid-stream I/O failures surface as a terminal [ChatEvent.Error] (never an exception). A question carries an
+ * `Idempotency-Key`: sending the same key and question again never stores or answers it twice.
  */
 class ChatStreamer
     @Inject
@@ -25,9 +26,10 @@ class ChatStreamer
             courseSlug: String,
             threadId: String,
             question: String,
+            idempotencyKey: String?,
         ): Flow<ChatEvent> =
             channelFlow {
-                val call = api.ask(courseSlug, threadId, PostMessageRequest(question))
+                val call = api.ask(courseSlug, threadId, PostMessageRequest(question), idempotencyKey)
                 val response =
                     try {
                         call.execute()

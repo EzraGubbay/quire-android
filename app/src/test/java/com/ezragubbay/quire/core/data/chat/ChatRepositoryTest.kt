@@ -66,13 +66,16 @@ private class FakeStreamApi(
     private val body: String,
 ) : ChatStreamApi {
     var last: Triple<String, String, String>? = null
+    var lastKey: String? = null
 
     override fun ask(
         courseSlug: String,
         threadId: String,
         body: PostMessageRequest,
+        idempotencyKey: String?,
     ): retrofit2.Call<okhttp3.ResponseBody> {
         last = Triple(courseSlug, threadId, body.question)
+        lastKey = idempotencyKey
         return retrofit2.mock.Calls.response(
             Response.success(this.body.toResponseBody("application/x-ndjson".toMediaType())),
         )
@@ -118,8 +121,9 @@ class ChatRepositoryTest {
                     """{"type":"error","code":"rate_limited","message":"m","kind":"budget"}""",
                 )
             val stream = FakeStreamApi(lines.joinToString("\n", postfix = "\n"))
-            val events = ChatRepository(api, ChatStreamer(stream)).sendMessage("sig", "t1", "q?").toList()
+            val events = ChatRepository(api, ChatStreamer(stream)).sendMessage("sig", "t1", "q?", "k1").toList()
             assertEquals(Triple("sig", "t1", "q?"), stream.last)
+            assertEquals("k1", stream.lastKey)
             assertEquals(ChatEvent.Delta("hi"), events[0])
             assertTrue(!(events[1] as ChatEvent.Error).retryable)
         }

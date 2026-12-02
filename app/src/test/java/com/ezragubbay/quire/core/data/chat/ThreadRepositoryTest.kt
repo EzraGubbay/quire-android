@@ -74,6 +74,7 @@ private object NoStream : ChatStreamApi {
         courseSlug: String,
         threadId: String,
         body: PostMessageRequest,
+        idempotencyKey: String?,
     ): retrofit2.Call<ResponseBody> = error("not used")
 }
 

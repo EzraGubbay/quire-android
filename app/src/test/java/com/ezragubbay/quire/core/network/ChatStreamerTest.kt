@@ -49,22 +49,31 @@ class ChatStreamerTest {
         .also { if (throttle) it.throttleBody(16, 20, TimeUnit.MILLISECONDS) }
 
     @Test
-    fun normalStreamEmitsEventsAndSendsOnlyQuestion() =
+    fun normalStreamSendsQuestionAndIdempotencyKey() =
         runBlocking {
             server.enqueue(ndjson("postMessage.200.normal.ndjson"))
-            val events = streamer.ask("sig", "t1", "What is convolution?").toList()
+            val events = streamer.ask("sig", "t1", "What is convolution?", KEY).toList()
             assertEquals(listOf("User", "Delta", "Delta", "Done"), events.map { it::class.simpleName })
             val req = server.takeRequest()
             assertEquals("/api/mobile/v1/courses/sig/threads/t1/messages", req.path)
             assertEquals("Bearer tok", req.getHeader("Authorization"))
+            assertEquals(KEY, req.getHeader("Idempotency-Key"))
             assertEquals("""{"question":"What is convolution?"}""", req.body.readUtf8())
+        }
+
+    @Test
+    fun nullKeySendsNoHeader() =
+        runBlocking {
+            server.enqueue(ndjson("postMessage.200.normal.ndjson"))
+            streamer.ask("sig", "t1", "q", null).toList()
+            assertEquals(null, server.takeRequest().getHeader("Idempotency-Key"))
         }
 
     @Test
     fun replayStreamYieldsUserThenDone() =
         runBlocking {
             server.enqueue(ndjson("postMessage.200.replay.ndjson").setHeader("Idempotent-Replayed", "true"))
-            val events = streamer.ask("sig", "t1", "What is convolution?").toList()
+            val events = streamer.ask("sig", "t1", "What is convolution?", KEY).toList()
             assertEquals(listOf("User", "Done"), events.map { it::class.simpleName })
             assertEquals(
                 "Convolution slides one signal over another [1].",
@@ -76,7 +85,7 @@ class ChatStreamerTest {
     fun deltasArriveIncrementallyBeforeStreamEnds() =
         runBlocking {
             server.enqueue(ndjson("postMessage.200.normal.ndjson", throttle = true))
-            streamer.ask("sig", "t1", "q").test(timeout = kotlin.time.Duration.parse("10s")) {
+            streamer.ask("sig", "t1", "q", KEY).test(timeout = kotlin.time.Duration.parse("10s")) {
                 assertTrue(awaitItem() is ChatEvent.User)
                 assertEquals("Convolution slides ", (awaitItem() as ChatEvent.Delta).text)
                 assertEquals("one signal over another [1].", (awaitItem() as ChatEvent.Delta).text)
@@ -89,7 +98,7 @@ class ChatStreamerTest {
     fun budgetErrorEmittedAsTerminalError() =
         runBlocking {
             server.enqueue(ndjson("postMessage.200.error-budget.ndjson"))
-            val last = streamer.ask("sig", "t1", "q").toList().last() as ChatEvent.Error
+            val last = streamer.ask("sig", "t1", "q", KEY).toList().last() as ChatEvent.Error
             assertEquals(ErrorCode.RateLimited, last.code)
             assertFalse(last.retryable)
         }
@@ -98,7 +107,7 @@ class ChatStreamerTest {
     fun preStream503EnvelopeBecomesAiUnavailableError() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(503).setBody(fixture("error.ai_unavailable.json")))
-            val events = streamer.ask("sig", "t1", "q").toList()
+            val events = streamer.ask("sig", "t1", "q", KEY).toList()
             val e = events.single() as ChatEvent.Error
             assertEquals(ErrorCode.AiUnavailable, e.code)
             assertFalse(e.retryable)
@@ -110,7 +119,7 @@ class ChatStreamerTest {
             server.enqueue(
                 MockResponse().setResponseCode(503).setBody("""{"error":{"code":"ai_unavailable","message":"m"}}"""),
             )
-            val e = streamer.ask("sig", "t1", "q").toList().single() as ChatEvent.Error
+            val e = streamer.ask("sig", "t1", "q", KEY).toList().single() as ChatEvent.Error
             assertEquals(ErrorCode.AiUnavailable, e.code)
             assertTrue(e.retryable)
         }
@@ -119,7 +128,7 @@ class ChatStreamerTest {
     fun preStreamNonJsonBodyIsRetryable() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(502).setBody("<html>bad gateway</html>"))
-            val e = streamer.ask("sig", "t1", "q").toList().single() as ChatEvent.Error
+            val e = streamer.ask("sig", "t1", "q", KEY).toList().single() as ChatEvent.Error
             assertEquals(ErrorCode.Internal, e.code)
             assertTrue(e.retryable)
         }
@@ -128,7 +137,7 @@ class ChatStreamerTest {
     fun preStream429MapsRateLimitedRetryable() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(429).setBody(fixture("error.rate_limited.json")))
-            val e = streamer.ask("sig", "t1", "q").toList().single() as ChatEvent.Error
+            val e = streamer.ask("sig", "t1", "q", KEY).toList().single() as ChatEvent.Error
             assertEquals(ErrorCode.RateLimited, e.code)
             assertTrue(e.retryable)
         }
@@ -146,7 +155,7 @@ class ChatStreamerTest {
                     .setBody(body)
                     .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END),
             )
-            val last = streamer.ask("sig", "t1", "q").toList().last() as ChatEvent.Error
+            val last = streamer.ask("sig", "t1", "q", KEY).toList().last() as ChatEvent.Error
             assertEquals("network", last.kind)
             assertTrue(last.retryable)
         }
@@ -157,7 +166,7 @@ class ChatStreamerTest {
             server.enqueue(
                 ndjson("postMessage.200.normal.ndjson").throttleBody(1, 5, TimeUnit.SECONDS),
             )
-            val events = withTimeout(10_000) { streamer(300L).ask("sig", "t1", "q").toList() }
+            val events = withTimeout(10_000) { streamer(300L).ask("sig", "t1", "q", KEY).toList() }
             assertEquals("network", (events.last() as ChatEvent.Error).kind)
         }
 
@@ -165,10 +174,14 @@ class ChatStreamerTest {
     fun cancellingCollectorStopsAfterPartial() =
         runBlocking {
             server.enqueue(ndjson("postMessage.200.normal.ndjson", throttle = true))
-            streamer.ask("sig", "t1", "q").test(timeout = kotlin.time.Duration.parse("10s")) {
+            streamer.ask("sig", "t1", "q", KEY).test(timeout = kotlin.time.Duration.parse("10s")) {
                 assertTrue(awaitItem() is ChatEvent.User)
                 assertTrue(awaitItem() is ChatEvent.Delta)
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    private companion object {
+        const val KEY = "5b0c1d2e-3f40-4a51-8b62-73849a5b6c7d"
+    }
 }

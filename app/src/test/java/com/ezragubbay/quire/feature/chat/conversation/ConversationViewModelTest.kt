@@ -24,6 +24,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationViewModelTest {
@@ -32,6 +33,7 @@ class ConversationViewModelTest {
     ) : ConversationSource {
         var stream = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
         val asked = mutableListOf<String>()
+        val keys = mutableListOf<String>()
         val reachable = MutableStateFlow(true)
 
         override fun observeReachable(
@@ -48,8 +50,10 @@ class ConversationViewModelTest {
             slug: String,
             threadId: String,
             question: String,
+            idempotencyKey: String,
         ): Flow<ChatEvent> {
             asked += question
+            keys += idempotencyKey
             return stream
         }
     }
@@ -474,6 +478,7 @@ class ConversationViewModelTest {
             vm.retry()
             advanceUntilIdle()
             assertEquals(listOf("Q", "Q"), source.asked)
+            assertEquals(source.keys[0], source.keys[1])
             assertNull(vm.state.value.error)
             assertTrue(vm.state.value.streaming)
             assertEquals(
@@ -496,6 +501,80 @@ class ConversationViewModelTest {
                     .map { it.role },
             )
             assertFalse(vm.state.value.streaming)
+        }
+
+    @Test
+    fun send_givesEachQuestionItsOwnUuidKey() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q1")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Done(msg("a1", "assistant", "one")))
+            advanceUntilIdle()
+            vm.send("Q2")
+            advanceUntilIdle()
+            assertEquals(2, source.keys.size)
+            assertTrue(source.keys[0] != source.keys[1])
+            source.keys.forEach { UUID.fromString(it) }
+        }
+
+    @Test
+    fun liveRetry_replayedAnswer_settlesFromDone_noDuplicateUserBubble() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Delta("par"))
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, ChatEvent.KIND_NETWORK, "reset", retryable = true))
+            advanceUntilIdle()
+
+            source.stream = MutableSharedFlow(extraBufferCapacity = 16)
+            vm.retry()
+            advanceUntilIdle()
+            // A replay of the finished turn: the stored user row, then done, with no delta in between.
+            source.stream.emit(ChatEvent.User(msg("u", "user", "Q")))
+            source.stream.emit(ChatEvent.Done(msg("a", "assistant", "full")))
+            advanceUntilIdle()
+            assertEquals(
+                listOf("Q", "full"),
+                vm.state.value.bubbles
+                    .map { it.text },
+            )
+            assertEquals(
+                listOf(Role.User, Role.Assistant),
+                vm.state.value.bubbles
+                    .map { it.role },
+            )
+            assertFalse(vm.state.value.streaming)
+            assertNull(vm.state.value.error)
+            assertEquals(source.keys[0], source.keys[1])
+        }
+
+    @Test
+    fun newSendAfterFailure_usesNewKey_andRetryUsesIt() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q1")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "boom", retryable = true))
+            advanceUntilIdle()
+            source.stream = MutableSharedFlow(extraBufferCapacity = 16)
+            vm.send("Q2")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "boom", retryable = true))
+            advanceUntilIdle()
+            source.stream = MutableSharedFlow(extraBufferCapacity = 16)
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(listOf("Q1", "Q2", "Q2"), source.asked)
+            assertEquals(source.keys[1], source.keys[2])
+            assertTrue(source.keys[1] != source.keys[0])
         }
 
     @Test
