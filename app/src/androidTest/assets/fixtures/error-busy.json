@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "rate_limited",
+    "message": "An answer to this question is still being written; retry shortly",
+    "retryable": true
+  }
+}

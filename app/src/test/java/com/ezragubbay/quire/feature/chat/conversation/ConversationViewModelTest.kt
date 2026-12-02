@@ -8,11 +8,14 @@ import com.ezragubbay.quire.core.network.ErrorCode
 import com.ezragubbay.quire.core.network.MessageFailureDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -24,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationViewModelTest {
@@ -31,7 +35,10 @@ class ConversationViewModelTest {
         var history: ApiResult<List<ChatMessageDto>> = ApiResult.Success(emptyList()),
     ) : ConversationSource {
         var stream = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
+        var streamOverride: Flow<ChatEvent>? = null
         val asked = mutableListOf<String>()
+        val keys = mutableListOf<String>()
+        var retriedLast = 0
         val reachable = MutableStateFlow(true)
 
         override fun observeReachable(
@@ -48,8 +55,18 @@ class ConversationViewModelTest {
             slug: String,
             threadId: String,
             question: String,
+            idempotencyKey: String,
         ): Flow<ChatEvent> {
             asked += question
+            keys += idempotencyKey
+            return streamOverride ?: stream
+        }
+
+        override fun retryLastQuestion(
+            slug: String,
+            threadId: String,
+        ): Flow<ChatEvent> {
+            retriedLast++
             return stream
         }
     }
@@ -137,7 +154,7 @@ class ConversationViewModelTest {
         msg("2", "assistant", "", error = "m", failure = MessageFailureDto("internal", "m", true, null))
 
     @Test
-    fun historyRetry_reasksPrecedingQuestion_dropsFailedBubble() =
+    fun historyRetry_asksServerToRetry_withoutKey_dropsFailedBubble() =
         runTest(dispatcher) {
             val source = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), failedInternal())))
             val vm = vm(source)
@@ -145,7 +162,9 @@ class ConversationViewModelTest {
             assertTrue(vm.state.value.historyRetryable)
             vm.retry()
             advanceUntilIdle()
-            assertEquals(listOf("Q"), source.asked)
+            assertEquals(1, source.retriedLast)
+            assertTrue(source.asked.isEmpty())
+            assertTrue(source.keys.isEmpty())
             assertEquals(
                 listOf("Q"),
                 vm.state.value.bubbles
@@ -160,12 +179,13 @@ class ConversationViewModelTest {
                 vm.state.value.bubbles
                     .map { it.text },
             )
-            // A later live failure re-asks "Q": proves the history retry recorded it as the last question.
+            // A later live failure retries the server-side again: no keyed question exists for this turn.
             source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "m", retryable = true))
             advanceUntilIdle()
             vm.retry()
             advanceUntilIdle()
-            assertEquals(listOf("Q", "Q"), source.asked)
+            assertEquals(2, source.retriedLast)
+            assertTrue(source.asked.isEmpty())
         }
 
     @Test
@@ -179,6 +199,7 @@ class ConversationViewModelTest {
             vm1.retry()
             advanceUntilIdle()
             assertTrue(s1.asked.isEmpty())
+            assertEquals(0, s1.retriedLast)
 
             val terminal =
                 msg(
@@ -194,6 +215,7 @@ class ConversationViewModelTest {
             vm2.retry()
             advanceUntilIdle()
             assertTrue(s2.asked.isEmpty())
+            assertEquals(0, s2.retriedLast)
 
             val s3 = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), failedInternal())))
             val vm3 = vm(s3)
@@ -203,11 +225,25 @@ class ConversationViewModelTest {
             vm3.retry()
             advanceUntilIdle()
             assertTrue(s3.asked.isEmpty())
+            assertEquals(0, s3.retriedLast)
             s3.reachable.value = true
             advanceUntilIdle()
             vm3.send("Live")
             advanceUntilIdle()
             assertFalse(vm3.state.value.historyRetryable)
+        }
+
+    @Test
+    fun historyRetry_withoutPrecedingQuestion_isNoOp() =
+        runTest(dispatcher) {
+            val source = FakeSource(ApiResult.Success(listOf(failedInternal())))
+            val vm = vm(source)
+            advanceUntilIdle()
+            val before = vm.state.value.bubbles
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(0, source.retriedLast)
+            assertEquals(before, vm.state.value.bubbles)
         }
 
     @Test
@@ -474,6 +510,7 @@ class ConversationViewModelTest {
             vm.retry()
             advanceUntilIdle()
             assertEquals(listOf("Q", "Q"), source.asked)
+            assertEquals(source.keys[0], source.keys[1])
             assertNull(vm.state.value.error)
             assertTrue(vm.state.value.streaming)
             assertEquals(
@@ -496,6 +533,105 @@ class ConversationViewModelTest {
                     .map { it.role },
             )
             assertFalse(vm.state.value.streaming)
+        }
+
+    @Test
+    fun send_givesEachQuestionItsOwnUuidKey() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q1")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Done(msg("a1", "assistant", "one")))
+            advanceUntilIdle()
+            vm.send("Q2")
+            advanceUntilIdle()
+            assertEquals(2, source.keys.size)
+            assertTrue(source.keys[0] != source.keys[1])
+            source.keys.forEach { UUID.fromString(it) }
+        }
+
+    @Test
+    fun liveRetry_replayedAnswer_settlesFromDone_noDuplicateUserBubble() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Delta("par"))
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, ChatEvent.KIND_NETWORK, "reset", retryable = true))
+            advanceUntilIdle()
+
+            source.stream = MutableSharedFlow(extraBufferCapacity = 16)
+            vm.retry()
+            advanceUntilIdle()
+            // A replay of the finished turn: the stored user row, then done, with no delta in between.
+            source.stream.emit(ChatEvent.User(msg("u", "user", "Q")))
+            source.stream.emit(ChatEvent.Done(msg("a", "assistant", "full")))
+            advanceUntilIdle()
+            assertEquals(
+                listOf("Q", "full"),
+                vm.state.value.bubbles
+                    .map { it.text },
+            )
+            assertEquals(
+                listOf(Role.User, Role.Assistant),
+                vm.state.value.bubbles
+                    .map { it.role },
+            )
+            assertFalse(vm.state.value.streaming)
+            assertNull(vm.state.value.error)
+            assertEquals(source.keys[0], source.keys[1])
+        }
+
+    @Test
+    fun newSendAfterFailure_usesNewKey_andRetryUsesIt() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q1")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "boom", retryable = true))
+            advanceUntilIdle()
+            source.stream = MutableSharedFlow(extraBufferCapacity = 16)
+            vm.send("Q2")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, null, "boom", retryable = true))
+            advanceUntilIdle()
+            source.stream = MutableSharedFlow(extraBufferCapacity = 16)
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals(listOf("Q1", "Q2", "Q2"), source.asked)
+            assertEquals(source.keys[1], source.keys[2])
+            assertTrue(source.keys[1] != source.keys[0])
+        }
+
+    @Test
+    fun slowAnswer_keepsSpinner_untilFirstEvent() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            source.streamOverride =
+                flow {
+                    delay(5_000)
+                    emit(ChatEvent.Done(msg("a", "assistant", "late")))
+                }
+            val vm = vm(source)
+            advanceUntilIdle()
+            vm.send("Q")
+            advanceTimeBy(4_000)
+            assertTrue(vm.state.value.streaming)
+            assertNull(vm.state.value.error)
+            assertFalse(vm.state.value.canSend)
+            advanceUntilIdle()
+            assertFalse(vm.state.value.streaming)
+            assertEquals(
+                listOf("Q", "late"),
+                vm.state.value.bubbles
+                    .map { it.text },
+            )
         }
 
     @Test

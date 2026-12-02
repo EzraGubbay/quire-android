@@ -14,6 +14,7 @@ import com.ezragubbay.quire.core.network.ChatMessageDto
 import com.ezragubbay.quire.core.network.ChatStreamApi
 import com.ezragubbay.quire.core.network.ChatStreamer
 import com.ezragubbay.quire.core.network.PostMessageRequest
+import com.ezragubbay.quire.core.network.PostMessageRetryRequest
 import com.ezragubbay.quire.core.network.ThreadDto
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -74,6 +75,13 @@ private object NoStream : ChatStreamApi {
         courseSlug: String,
         threadId: String,
         body: PostMessageRequest,
+        idempotencyKey: String?,
+    ): retrofit2.Call<ResponseBody> = error("not used")
+
+    override fun retryLast(
+        courseSlug: String,
+        threadId: String,
+        body: PostMessageRetryRequest,
     ): retrofit2.Call<ResponseBody> = error("not used")
 }
 

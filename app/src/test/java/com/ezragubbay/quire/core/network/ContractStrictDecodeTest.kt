@@ -213,6 +213,23 @@ class ContractStrictDecodeTest {
     }
 
     @Test
+    fun replayFixtureIsStoredUserThenDone() {
+        fun events(name: String) =
+            VendoredContract
+                .text(name)
+                .lines()
+                .filter { it.isNotBlank() }
+                .map { checkNotNull(parseChatLine(it)) }
+        val replay = events("postMessage.200.replay.ndjson")
+        val live = events("postMessage.200.normal.ndjson")
+        assertEquals(listOf("User", "Done"), replay.map { it::class.simpleName })
+        // A replay is the stored rows of the live turn: same message ids, no deltas, no failure.
+        assertEquals((live.first() as ChatEvent.User).message.id, (replay[0] as ChatEvent.User).message.id)
+        assertEquals((live.last() as ChatEvent.Done).message.id, (replay[1] as ChatEvent.Done).message.id)
+        assertEquals(null, (replay[1] as ChatEvent.Done).message.failure)
+    }
+
+    @Test
     fun strictModeRejectsUnknownKeys() {
         val withExtra =
             (
