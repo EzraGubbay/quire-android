@@ -30,8 +30,7 @@ class CourseDaoTest {
     @After
     fun tearDown() = db.close()
 
-    private fun course(slug: String) =
-        CourseEntity(slug, "id-$slug", slug, null, "Winter 2026", semesterKey("Winter 2026"), "lecture", 0)
+    private fun course(slug: String) = CourseEntity(slug, "id-$slug", slug, null, "Winter 2026", 20261, "lecture", 0)
 
     private fun file(
         id: String,
@@ -60,7 +59,14 @@ class CourseDaoTest {
             db.courseDao().replaceAll(listOf(course("a")))
             db.fileDao().replaceForCourse("a", listOf(file("A", "a", order = 1), file("B", "a", order = 0)))
 
-            assertEquals(listOf("B", "A"), db.fileDao().observe("a").first().map { it.title })
+            assertEquals(
+                listOf("B", "A"),
+                db
+                    .fileDao()
+                    .observe("a")
+                    .first()
+                    .map { it.title },
+            )
         }
 
     @Test

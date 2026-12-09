@@ -9,6 +9,7 @@ import com.ezragubbay.quire.core.network.CourseSessionDto
 import com.ezragubbay.quire.core.network.CourseSummaryDto
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.NoteDto
+import com.ezragubbay.quire.core.network.SemesterKeyDto
 import kotlinx.coroutines.CompletableDeferred
 import java.io.IOException
 
@@ -17,7 +18,17 @@ fun summaryDto(
     name: String = slug,
     semester: String? = "Winter 2026",
     fileCount: Int = 1,
-) = CourseSummaryDto(slug, "id-$slug", name, "0001", semester, "lecture", fileCount)
+    sortKey: Int? = null,
+) = CourseSummaryDto(
+    slug,
+    "id-$slug",
+    name,
+    "0001",
+    semester,
+    "lecture",
+    fileCount,
+    sortKey?.let { SemesterKeyDto(it / 10, "t", it) },
+)
 
 fun detailDto(
     s: CourseSummaryDto,

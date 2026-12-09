@@ -13,7 +13,7 @@ data class CourseEntity(
     val name: String,
     val code: String?,
     val semester: String?,
-    /** Sortable grouping key derived from [semester]; larger is more recent, 0 when unknown. */
+    /** Server sortKey for [semester]; larger is more recent, 0 when the server could not parse the label. */
     val semesterKey: Int,
     val type: String,
     val fileCount: Int,

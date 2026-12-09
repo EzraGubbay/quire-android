@@ -8,7 +8,7 @@ data class Course(
     val name: String,
     val code: String?,
     val semester: String?,
-    /** Sortable semester grouping key (larger = more recent); courses with equal keys share a header. */
+    /** Server sortKey (larger = more recent); 0 when the server could not parse the label. */
     val semesterKey: Int,
     val type: String,
     val fileCount: Int,
