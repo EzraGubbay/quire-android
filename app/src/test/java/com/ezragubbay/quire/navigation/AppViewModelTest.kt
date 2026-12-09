@@ -20,11 +20,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -45,13 +43,20 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModelTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private lateinit var sessions: SessionRepository
+
+    private fun vmTest(body: suspend TestScope.() -> Unit) =
+        runTest(timeout = TIMEOUT) {
+            sessions = sessionsOn(backgroundScope, "s")
+            body()
+        }
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -59,7 +64,6 @@ class AppViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
-        scope.cancel()
     }
 
     private inner class FakeApi : QuireApi {
@@ -150,14 +154,6 @@ class AppViewModelTest {
     private val events = SessionEvents()
     private var cacheReads = 0
     private val tokenCache = TokenCache { "tok".also { cacheReads++ } }
-    private val sessions by lazy {
-        SessionRepository(
-            PreferenceDataStoreFactory.create(scope = scope) { tmp.newFile("s.preferences_pb").also { it.delete() } },
-            FakeCipher(),
-            scope,
-        )
-    }
-
     private fun <T> unauthorized(): Response<T> =
         Response.error(
             401,
@@ -184,7 +180,7 @@ class AppViewModelTest {
 
     @Test
     fun noStoredSession_routesToPair_withoutValidating_orNotice() =
-        runBlocking {
+        vmTest {
             val vm = vm()
             assertFalse(vm.resolved())
             assertEquals(0, api.meCalls)
@@ -192,31 +188,22 @@ class AppViewModelTest {
         }
 
     @Test
-    fun storedSession_validatesOnce_andStaysSignedIn() {
-        val dispatcher = UnconfinedTestDispatcher()
-        Dispatchers.setMain(dispatcher)
-        val testScope = CoroutineScope(dispatcher)
-        try {
-            runTest(dispatcher) {
-                val sessions = sessionsOn(testScope, "validates-once")
-                sessions.signIn("https://q.example.com", "tok", "ezra", "Pixel")
-                advanceUntilIdle()
+    fun storedSession_validatesOnce_andStaysSignedIn() =
+        vmTest {
+            sessions.signIn("https://q.example.com", "tok", "ezra", "Pixel")
+            advanceUntilIdle()
 
-                val vm = AppViewModel(sessions, events, tokenCache, QuireClient(api), push, cleaner, uploads)
-                advanceUntilIdle()
+            val vm = AppViewModel(sessions, events, tokenCache, QuireClient(api), push, cleaner, uploads)
+            advanceUntilIdle()
 
-                assertEquals(true, vm.signedIn.value)
-                assertEquals(1, api.meCalls)
-                assertFalse(vm.sessionExpired.value)
-            }
-        } finally {
-            testScope.cancel()
+            assertEquals(true, vm.signedIn.value)
+            assertEquals(1, api.meCalls)
+            assertFalse(vm.sessionExpired.value)
         }
-    }
 
     @Test
     fun storedSession_meUnauthorized_clearsSession_andFlagsExpiry() =
-        runBlocking {
+        vmTest {
             signedInSession()
             api.me = { unauthorized() }
             val vm = vm()
@@ -231,7 +218,7 @@ class AppViewModelTest {
 
     @Test
     fun storedSession_meOffline_staysSignedIn() =
-        runBlocking {
+        vmTest {
             signedInSession()
             api.me = { throw IOException("offline") }
             val vm = vm()
@@ -245,7 +232,7 @@ class AppViewModelTest {
 
     @Test
     fun expiredEvent_clearsSession_invalidatesCache_andFlagsExpiry() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -264,7 +251,7 @@ class AppViewModelTest {
 
     @Test
     fun expiredEvent_clearsTheUploadQueue() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -278,7 +265,7 @@ class AppViewModelTest {
 
     @Test
     fun signOut_clearsTheUploadQueue() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -291,7 +278,7 @@ class AppViewModelTest {
 
     @Test
     fun aFailingUploadCleanup_doesNotKeepTheUserSignedIn() =
-        runBlocking {
+        vmTest {
             signedInSession()
             uploads.failClear = true
             val vm = vm()
@@ -306,7 +293,7 @@ class AppViewModelTest {
 
     @Test
     fun noticeShown_clearsFlag() =
-        runBlocking {
+        vmTest {
             signedInSession()
             api.me = { unauthorized() }
             val vm = vm()
@@ -317,32 +304,23 @@ class AppViewModelTest {
         }
 
     @Test
-    fun validateSession_whenSignedIn_revalidatesAfterRecreate() {
-        val dispatcher = UnconfinedTestDispatcher()
-        Dispatchers.setMain(dispatcher)
-        val testScope = CoroutineScope(dispatcher)
-        try {
-            runTest(dispatcher) {
-                val sessions = sessionsOn(testScope, "revalidate")
-                sessions.signIn("https://q.example.com", "tok", "ezra", "Pixel")
-                advanceUntilIdle()
+    fun validateSession_whenSignedIn_revalidatesAfterRecreate() =
+        vmTest {
+            sessions.signIn("https://q.example.com", "tok", "ezra", "Pixel")
+            advanceUntilIdle()
 
-                val vm = AppViewModel(sessions, events, tokenCache, QuireClient(api), push, cleaner, uploads)
-                advanceUntilIdle()
+            val vm = AppViewModel(sessions, events, tokenCache, QuireClient(api), push, cleaner, uploads)
+            advanceUntilIdle()
 
-                vm.validateSession()
-                advanceUntilIdle()
+            vm.validateSession()
+            advanceUntilIdle()
 
-                assertEquals(2, api.meCalls)
-            }
-        } finally {
-            testScope.cancel()
+            assertEquals(2, api.meCalls)
         }
-    }
 
     @Test
     fun signOut_revokesToken_clearsSession_andRoutesToPair_withoutNotice() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -359,7 +337,7 @@ class AppViewModelTest {
 
     @Test
     fun signOut_whenRevokeFails_stillSignsOut() =
-        runBlocking {
+        vmTest {
             signedInSession()
             api.revoke = { throw IOException("offline") }
             val vm = vm()
@@ -374,7 +352,7 @@ class AppViewModelTest {
 
     @Test
     fun signOut_whenRevokeIs401_doesNotShowExpiredNotice() =
-        runBlocking {
+        vmTest {
             signedInSession()
             api.revoke = {
                 events.emitExpired()
@@ -392,7 +370,7 @@ class AppViewModelTest {
 
     @Test
     fun pairedAgain_clearsStaleNotice() =
-        runBlocking {
+        vmTest {
             signedInSession()
             api.me = { unauthorized() }
             val vm = vm()
@@ -407,7 +385,7 @@ class AppViewModelTest {
 
     @Test
     fun signOut_deletesPushRegistration_thenRevokes_thenDropsTheLocalToken() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -419,41 +397,31 @@ class AppViewModelTest {
         }
 
     @Test
-    fun signOut_hungPushDelete_stillLeavesTheRevokeItsBudget() {
-        val dispatcher = UnconfinedTestDispatcher()
-        Dispatchers.setMain(dispatcher)
-        val testScope = CoroutineScope(dispatcher)
-        try {
-            runTest(dispatcher) {
-                val sessions = sessionsOn(testScope, "hung-push-delete")
-                sessions.signIn("https://q.example.com", "tok", "ezra", "Pixel")
-                advanceUntilIdle()
-                val hung =
-                    object : PushSession by push {
-                        override suspend fun unregisterRemote() {
-                            order += "push.unregister"
-                            awaitCancellation()
-                        }
+    fun signOut_hungPushDelete_stillLeavesTheRevokeItsBudget() =
+        vmTest {
+            sessions.signIn("https://q.example.com", "tok", "ezra", "Pixel")
+            advanceUntilIdle()
+            val hung =
+                object : PushSession by push {
+                    override suspend fun unregisterRemote() {
+                        order += "push.unregister"
+                        awaitCancellation()
                     }
-                val vm = AppViewModel(sessions, events, tokenCache, QuireClient(api), hung, cleaner, uploads)
-                advanceUntilIdle()
+                }
+            val vm = AppViewModel(sessions, events, tokenCache, QuireClient(api), hung, cleaner, uploads)
+            advanceUntilIdle()
 
-                vm.signOut()
-                advanceUntilIdle()
+            vm.signOut().join()
 
-                // The push delete is cut off at its own timeout; the revoke still goes out.
-                assertEquals(listOf("push.unregister", "revoke", "push.signedOut"), order)
-                assertEquals(1, api.revokeCalls)
-                assertEquals(false, vm.signedIn.value)
-            }
-        } finally {
-            testScope.cancel()
+            // The push delete is cut off at its own timeout; the revoke still goes out.
+            assertEquals(listOf("push.unregister", "revoke", "push.signedOut"), order)
+            assertEquals(1, api.revokeCalls)
+            assertEquals(false, vm.signedIn.value)
         }
-    }
 
     @Test
     fun pairing_registersForPush() =
-        runBlocking {
+        vmTest {
             val vm = vm()
             vm.resolved()
 
@@ -464,7 +432,7 @@ class AppViewModelTest {
 
     @Test
     fun sessionExpiry_runsOnlyTheLocalPushHalf() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -479,20 +447,15 @@ class AppViewModelTest {
     // --- Push deep links (QMOB-E8-S4): the pending target ------------------------------------------
 
     /** Runs [block] with Main and the session store on one [StandardTestDispatcher], so the launch read waits. */
-    private fun withPausedLaunch(block: suspend TestScope.(CoroutineScope) -> Unit) {
-        val dispatcher = StandardTestDispatcher()
-        Dispatchers.setMain(dispatcher)
-        val testScope = CoroutineScope(dispatcher)
-        try {
-            runTest(dispatcher) { block(testScope) }
-        } finally {
-            testScope.cancel()
+    private fun withPausedLaunch(block: suspend TestScope.(CoroutineScope) -> Unit) =
+        runTest(timeout = TIMEOUT) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            block(backgroundScope)
         }
-    }
 
     @Test
     fun pushTarget_whenSignedIn_isPendingUntilConsumed_once() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -509,7 +472,7 @@ class AppViewModelTest {
 
     @Test
     fun pushTarget_newerTapReplacesAnUnconsumedOne_andAStaleConsumeKeepsIt() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -557,7 +520,7 @@ class AppViewModelTest {
 
     @Test
     fun pushTarget_whileSignedOut_isDropped() =
-        runBlocking {
+        vmTest {
             val vm = vm()
             assertFalse(vm.resolved())
 
@@ -568,7 +531,7 @@ class AppViewModelTest {
 
     @Test
     fun pushTarget_unconsumed_isDroppedOnSignOut() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -582,7 +545,7 @@ class AppViewModelTest {
 
     @Test
     fun pushTarget_unconsumed_isDroppedOnSessionExpiry() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -597,7 +560,7 @@ class AppViewModelTest {
 
     @Test
     fun signOut_clearsLocalData_afterTheSessionIsCleared_beforeRoutingToPair() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -615,7 +578,7 @@ class AppViewModelTest {
 
     @Test
     fun signOut_removeDownloads_passesTheChoiceThrough() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -628,7 +591,7 @@ class AppViewModelTest {
 
     @Test
     fun signOut_whenCleanupThrows_stillSignsOut() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -645,7 +608,7 @@ class AppViewModelTest {
     /** A 401 expiry is not a deliberate sign-out: the user usually re-pairs, so local data stays. */
     @Test
     fun sessionExpiry_doesNotWipeLocalData() =
-        runBlocking {
+        vmTest {
             signedInSession()
             val vm = vm()
             vm.resolved()
@@ -659,11 +622,15 @@ class AppViewModelTest {
 
     @Test
     fun downloadBytes_reflectsTheCleanersFlow() =
-        runBlocking {
+        vmTest {
             val vm = vm()
             vm.resolved()
             cleaner.bytes.value = 2048L
 
             assertEquals(2048L, vm.downloadBytes.first { it > 0L })
         }
+
+    private companion object {
+        val TIMEOUT = 30.seconds
+    }
 }
