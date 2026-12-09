@@ -43,7 +43,7 @@ abstract class QuireDatabase : RoomDatabase() {
     abstract fun uploadDao(): UploadDao
 
     companion object {
-        const val VERSION = 5
+        const val VERSION = 6
         const val NAME = "quire.db"
     }
 }
@@ -102,6 +102,14 @@ val MIGRATION_4_5: Migration =
         }
     }
 
+/** 5 -> 6: files carry the server's list position (A5). */
+val MIGRATION_5_6: Migration =
+    object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `files` ADD COLUMN `order` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
 /** Every migration between exported schema versions. */
 val ALL_MIGRATIONS: Array<Migration> =
-    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)

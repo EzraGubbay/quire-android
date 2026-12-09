@@ -148,6 +148,15 @@ class CourseRepositoryTest {
         }
 
     @Test
+    fun courseRefreshKeepsServerFileOrder() =
+        runBlocking {
+            api.files = ApiResult.Success(listOf(fileDto("f1", title = "Z", order = 0), fileDto("f2", title = "A", order = 1)))
+            assertEquals(SyncState.Synced, repo.refreshCourse("a"))
+
+            assertEquals(listOf("Z", "A"), repo.observeFiles("a").first().data.map { it.title })
+        }
+
+    @Test
     fun courseRefreshStoresDetailSessionsFilesNotes() =
         runBlocking {
             api.sessions = ApiResult.Success(listOf(sessionDto(1), sessionDto(2)))

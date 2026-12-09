@@ -53,6 +53,7 @@ internal fun CourseFileDto.toEntity(slug: String) =
         hasOriginal,
         hasMarkdown,
         updatedAt,
+        order,
     )
 
 internal fun NoteDto.toEntity(slug: String) =

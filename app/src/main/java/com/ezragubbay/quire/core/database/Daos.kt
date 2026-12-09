@@ -82,7 +82,7 @@ abstract class SessionDao {
 
 @Dao
 abstract class FileDao {
-    @Query("SELECT * FROM files WHERE courseSlug = :slug ORDER BY title COLLATE NOCASE")
+    @Query("SELECT * FROM files WHERE courseSlug = :slug ORDER BY `order`, updatedAt DESC, title COLLATE NOCASE")
     abstract fun observe(slug: String): Flow<List<CourseFileEntity>>
 
     @Query("SELECT * FROM files WHERE courseSlug = :slug")

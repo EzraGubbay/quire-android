@@ -40,7 +40,7 @@ class SearchDaoTest {
         slug: String,
         title: String,
         type: String = "lecture",
-    ) = CourseFileEntity(id, slug, title, type, null, null, null, null, 1L, true, false, false, "2026-11-02T09:30:00Z")
+    ) = CourseFileEntity(id, slug, title, type, null, null, null, null, 1L, true, false, false, "2026-11-02T09:30:00Z", 0)
 
     private fun seed() =
         runBlocking {

@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -67,6 +68,8 @@ data class CourseFileEntity(
     val hasOriginal: Boolean,
     val hasMarkdown: Boolean,
     val updatedAt: String,
+    /** Server list position (ascending); 0 for rows cached before the column existed. */
+    @ColumnInfo(defaultValue = "0") val order: Int,
 )
 
 @Entity(

@@ -28,7 +28,8 @@ fun fileDto(
     id: String,
     title: String = id,
     type: String = "lecture",
-) = CourseFileDto(id, title, type, null, null, 3, 100L, true, false, false, "2026-11-02T09:30:00Z")
+    order: Int = 0,
+) = CourseFileDto(id, title, type, null, null, 3, 100L, true, false, false, "2026-11-02T09:30:00Z", order)
 
 fun sessionDto(number: Int) =
     CourseSessionDto("lecture", number, "Lecture $number", "2026-11-0$number", listOf("f$number"), null)
