@@ -35,6 +35,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 import retrofit2.Response
 import java.io.IOException
 
@@ -367,7 +368,10 @@ class UploadWorkerTest {
 
             val row = db.uploadDao().get("u1")!!
             assertEquals(UploadEntity.FAILED, row.state)
-            assertEquals("Unexpected error: boom", row.error)
+            assertEquals("Unexpected error", row.error)
+            val logs = ShadowLog.getLogsForTag("QuireUpload")
+            assertEquals(1, logs.size)
+            assertEquals("boom", logs.single().throwable?.message)
         }
 
     @Test

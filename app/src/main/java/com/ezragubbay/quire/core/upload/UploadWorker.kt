@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.core.upload
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.ezragubbay.quire.core.database.UploadDao
@@ -74,8 +75,10 @@ class UploadWorker(
             } catch (e: IOException) {
                 transient(e.message ?: "Network error")
             } catch (e: Exception) {
-                // Unexpected (an undecodable body, a quirk): record it, never strand the row.
-                fail(e.message?.let { "Unexpected error: $it" } ?: "Unexpected error")
+                // Unexpected (an undecodable body, a quirk): record it, never strand the row. The exception text can
+                // carry response excerpts, so the row shows a fixed message and the detail goes to the log.
+                Log.w(TAG, "Unexpected upload error", e)
+                fail("Unexpected error")
             }
         }
 
@@ -234,6 +237,7 @@ class UploadWorker(
 
     companion object {
         const val KEY_UPLOAD_ID = "uploadId"
+        private const val TAG = "QuireUpload"
         const val MAX_ATTEMPTS = 5
 
         /** Runs after which an accepted-but-unfinished server job is given up on (about 30 minutes of backoff). */
