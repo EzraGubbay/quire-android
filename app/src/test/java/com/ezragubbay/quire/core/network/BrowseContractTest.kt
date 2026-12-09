@@ -32,11 +32,15 @@ class BrowseContractTest {
 
     @Test
     fun courseSummaryDecodes() {
-        val dto = json.decodeFromString<List<CourseSummaryDto>>(fixture("listCourses.200.json")).single()
+        val all = json.decodeFromString<List<CourseSummaryDto>>(fixture("listCourses.200.json"))
+        val dto = all[0]
         assertEquals("signals-and-systems", dto.slug)
         assertEquals("044130", dto.code)
         assertEquals("Winter 2026", dto.semester)
         assertEquals(12, dto.fileCount)
+        assertEquals(SemesterKeyDto(2026, "winter", 20261), dto.semesterKey)
+        assertEquals(20271, all[1].semesterKey?.sortKey)
+        assertNull(all[2].semesterKey)
     }
 
     @Test
@@ -45,6 +49,7 @@ class BrowseContractTest {
         assertEquals(13, dto.counts.sessions["lecture"])
         assertEquals(5, dto.counts.files["homework"])
         assertEquals(4, dto.counts.notes)
+        assertEquals(20261, dto.semesterKey?.sortKey)
     }
 
     @Test
@@ -59,7 +64,9 @@ class BrowseContractTest {
 
     @Test
     fun fileDecodesSessionAndFlags() {
-        val dto = json.decodeFromString<List<CourseFileDto>>(fixture("listFiles.200.json")).single()
+        val all = json.decodeFromString<List<CourseFileDto>>(fixture("listFiles.200.json"))
+        assertEquals(listOf(0, 1), all.map { it.order })
+        val dto = all[0]
         assertEquals("lecture", dto.type)
         assertEquals(3, dto.session?.number)
         assertNull(dto.folder)

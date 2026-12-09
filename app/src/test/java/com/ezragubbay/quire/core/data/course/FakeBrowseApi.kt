@@ -22,7 +22,7 @@ fun summaryDto(
 fun detailDto(
     s: CourseSummaryDto,
     counts: CourseCountsDto,
-) = CourseDetailDto(s.slug, s.id, s.name, s.code, s.semester, s.type, s.fileCount, counts)
+) = CourseDetailDto(s.slug, s.id, s.name, s.code, s.semester, s.type, s.fileCount, s.semesterKey, counts)
 
 fun fileDto(
     id: String,
