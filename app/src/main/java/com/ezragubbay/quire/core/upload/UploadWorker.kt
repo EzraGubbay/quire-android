@@ -210,10 +210,14 @@ class UploadWorker(
         val message = errorBody?.let { serverMessage(it) }
         return when {
             code == HTTP_UNAUTHORIZED -> fail("Signed out: pair this device again")
-            code == HTTP_NOT_FOUND ->
-                fail(
-                    if (isPost) "Course not found on the server" else "Upload not found on the server",
-                )
+            code == HTTP_NOT_FOUND && isPost -> fail("Course not found on the server")
+            code == HTTP_NOT_FOUND -> {
+                // The poll says the job is gone: forget it, so a retry POSTs the same key again.
+                mutate {
+                    it.copy(state = UploadEntity.FAILED, error = "Upload not found on the server", serverUploadId = null)
+                }
+                Result.failure()
+            }
             code == HTTP_BAD_REQUEST || code == HTTP_TOO_LARGE ->
                 fail(
                     message ?: "The server rejected the file ($code)",

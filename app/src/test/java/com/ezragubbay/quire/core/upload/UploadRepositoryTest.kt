@@ -129,7 +129,7 @@ class UploadRepositoryTest {
             val after = db.uploadDao().get("s0")!!
             assertEquals(UploadEntity.QUEUED, after.state)
             assertNull(after.error)
-            assertNull("the same key is POSTed again", after.serverUploadId)
+            assertEquals("the accepted job is polled again, not re-uploaded", "srv", after.serverUploadId)
             assertEquals(listOf("s0"), scheduler.enqueued)
         }
 

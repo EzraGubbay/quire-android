@@ -165,13 +165,13 @@ class UploadRepository(
                 dao.insert(fresh)
                 scheduler.enqueue(fresh.id)
             } else {
-                // The same key goes out again: a job the server already accepted is simply returned by the POST.
+                // A kept server id means the next run polls the accepted job instead of uploading the file again;
+                // a poll 404 already cleared it, so then the same key is POSTed again.
                 dao.update(
                     row.copy(
                         state = UploadEntity.QUEUED,
                         progressBytes = 0,
                         error = null,
-                        serverUploadId = null,
                         updatedAt = now,
                     ),
                 )
