@@ -13,6 +13,7 @@ class FakeUploadQueue : UploadQueue {
     val retried = mutableListOf<String>()
     val cancelled = mutableListOf<String>()
     val dismissed = mutableListOf<String>()
+
     /** Each enqueue waits on the next gate (when any), so a test can hold picks mid-staging. */
     val enqueueGates = ArrayDeque<CompletableDeferred<Unit>>()
     var clearedAll = 0

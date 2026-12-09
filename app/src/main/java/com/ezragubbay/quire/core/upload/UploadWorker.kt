@@ -214,7 +214,11 @@ class UploadWorker(
             code == HTTP_NOT_FOUND -> {
                 // The poll says the job is gone: forget it, so a retry POSTs the same key again.
                 mutate {
-                    it.copy(state = UploadEntity.FAILED, error = "Upload not found on the server", serverUploadId = null)
+                    it.copy(
+                        state = UploadEntity.FAILED,
+                        error = "Upload not found on the server",
+                        serverUploadId = null,
+                    )
                 }
                 Result.failure()
             }
