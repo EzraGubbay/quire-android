@@ -46,6 +46,14 @@ private class FakeChatApi : ChatApi {
         return ApiResult.Success(thread)
     }
 
+    override suspend fun fileThread(
+        slug: String,
+        fileId: String,
+    ): ApiResult<ThreadDto> {
+        calls += "fileThread:$slug:$fileId"
+        return ApiResult.Success(thread)
+    }
+
     override suspend fun deleteThread(
         slug: String,
         threadId: String,
