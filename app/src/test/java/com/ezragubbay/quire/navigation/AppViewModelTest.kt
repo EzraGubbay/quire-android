@@ -154,6 +154,7 @@ class AppViewModelTest {
     private val events = SessionEvents()
     private var cacheReads = 0
     private val tokenCache = TokenCache { "tok".also { cacheReads++ } }
+
     private fun <T> unauthorized(): Response<T> =
         Response.error(
             401,
