@@ -16,14 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -33,12 +31,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -86,7 +82,7 @@ import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.download.DownloadState
 import com.ezragubbay.quire.feature.chat.ask.AskAboutDocumentViewModel
 import com.ezragubbay.quire.feature.chat.ask.AskFailure
-import com.ezragubbay.quire.feature.viewer.DownloadIndicator
+import com.ezragubbay.quire.feature.viewer.DownloadStateIndicator
 import com.ezragubbay.quire.feature.viewer.DownloadToggle
 import com.ezragubbay.quire.feature.viewer.FORMAT_PDF
 import com.ezragubbay.quire.feature.viewer.OpenWithLauncher
@@ -462,31 +458,8 @@ private fun DownloadActions(
     state: DownloadState,
     onToggle: () -> Unit,
 ) {
-    val indicator = DownloadToggle.indicatorFor(state)
     val removing = DownloadToggle.actionFor(state) == ToggleAction.Remove
-    Box(Modifier.testTag(indicator.tag), contentAlignment = Alignment.Center) {
-        when (indicator) {
-            DownloadIndicator.Idle -> Spacer(Modifier.size(20.dp)) // non-zero footprint so the node is displayed
-            DownloadIndicator.Running -> {
-                val fraction = (state as? DownloadState.Running)?.fraction
-                if (fraction != null) {
-                    CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(20.dp))
-                } else {
-                    CircularProgressIndicator(Modifier.size(20.dp))
-                }
-            }
-            DownloadIndicator.Done ->
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = stringResource(R.string.viewer_downloaded),
-                )
-            DownloadIndicator.Failed ->
-                Icon(
-                    Icons.Filled.Warning,
-                    contentDescription = stringResource(R.string.viewer_download_failed),
-                )
-        }
-    }
+    DownloadStateIndicator(state)
     IconButton(onClick = onToggle, modifier = Modifier.testTag("viewer-download-toggle")) {
         Icon(
             if (removing) Icons.Filled.Close else Icons.Filled.Add,
