@@ -64,6 +64,7 @@ class DefaultPairerTest {
         override suspend fun note(
             slug: String,
             noteId: String,
+            ifNoneMatch: String?,
         ) = error("unused")
     }
 

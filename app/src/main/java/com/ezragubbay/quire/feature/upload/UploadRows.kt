@@ -129,15 +129,26 @@ private fun UploadRow(
     ) {
         Column(Modifier.padding(spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             Text(item.displayName, style = MaterialTheme.typography.titleSmall)
-            Text(
-                stateLabel(item),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier =
-                    Modifier
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag("upload-state-${stateTag(item.state)}"),
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                // Only the state is a live region: announcing every percent would flood a screen reader.
+                Text(
+                    stateLabel(item),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                        Modifier
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("upload-state-${stateTag(item.state)}"),
+                )
+                if (item.state == UploadItem.State.UPLOADING && item.sizeBytes > 0) {
+                    Text(
+                        stringResource(R.string.upload_progress_percent, percent(item)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("upload-progress-percent"),
+                    )
+                }
+            }
             if (item.state == UploadItem.State.UPLOADING && item.sizeBytes > 0) {
                 LinearProgressIndicator(
                     progress = { (item.progressBytes.toFloat() / item.sizeBytes).coerceIn(0f, 1f) },
@@ -177,19 +188,12 @@ private fun stateTag(state: UploadItem.State) =
 private fun stateLabel(item: UploadItem): String =
     when (item.state) {
         UploadItem.State.QUEUED -> stringResource(R.string.upload_state_queued)
-        UploadItem.State.UPLOADING -> {
-            val pct =
-                if (item.sizeBytes >
-                    0
-                ) {
-                    (item.progressBytes * PERCENT / item.sizeBytes).toInt().coerceIn(0, PERCENT)
-                } else {
-                    0
-                }
-            stringResource(R.string.upload_state_uploading, pct)
-        }
+        UploadItem.State.UPLOADING -> stringResource(R.string.upload_state_uploading)
         UploadItem.State.PROCESSING -> stringResource(R.string.upload_state_processing)
         UploadItem.State.FAILED -> stringResource(R.string.upload_state_failed)
     }
+
+private fun percent(item: UploadItem): Int =
+    (item.progressBytes * PERCENT / item.sizeBytes).toInt().coerceIn(0, PERCENT)
 
 private const val PERCENT = 100

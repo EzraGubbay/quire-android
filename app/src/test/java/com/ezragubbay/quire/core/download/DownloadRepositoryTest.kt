@@ -196,4 +196,58 @@ class DownloadRepositoryTest {
             assertFalse(orphan.exists())
             assertFalse(paths.root.exists())
         }
+
+    private fun throwingRepo() =
+        DownloadRepository(
+            db.downloadDao(),
+            object : DownloadScheduler by scheduler {
+                override fun cancelAll() = error("boom")
+            },
+            paths,
+        ) { 42L }
+
+    @Test
+    fun removeUnfinished_whenCancelAllThrows_stillDropsUnfinishedRows_andRethrows() =
+        runBlocking {
+            val done = paths.finalFile("c", "d", "pdf").apply { parentFile!!.mkdirs() }.also { it.writeText("x") }
+            val part = paths.partFile("c", "r", "pdf").also { it.writeText("y") }
+            db.downloadDao().upsert(row("d", DownloadEntity.DONE, 1, 1, done.path))
+            db.downloadDao().upsert(row("r", DownloadEntity.RUNNING, 1, 5))
+
+            val failure = runCatching { throwingRepo().removeUnfinished() }.exceptionOrNull()
+
+            assertTrue(failure is IllegalStateException)
+            assertEquals(listOf("d"), db.downloadDao().getAll().map { it.fileId })
+            assertTrue(done.exists())
+            assertFalse(part.exists())
+        }
+
+    @Test
+    fun removeAll_whenCancelAllThrows_stillDeletesEveryRowAndFile_andRethrows() =
+        runBlocking {
+            val done = paths.finalFile("c", "d", "pdf").apply { parentFile!!.mkdirs() }.also { it.writeText("x") }
+            val part = paths.partFile("c", "r", "pdf").also { it.writeText("y") }
+            db.downloadDao().upsert(row("d", DownloadEntity.DONE, 1, 1, done.path))
+            db.downloadDao().upsert(row("r", DownloadEntity.RUNNING, 1, 5))
+
+            val failure = runCatching { throwingRepo().removeAll() }.exceptionOrNull()
+
+            assertTrue(failure is IllegalStateException)
+            assertTrue(db.downloadDao().getAll().isEmpty())
+            assertFalse(done.exists())
+            assertFalse(part.exists())
+        }
+
+    @Test
+    fun purgeAll_whenCancelAllThrows_leavesNoRowsAndNoDirectory() =
+        runBlocking {
+            val done = paths.finalFile("c", "d", "pdf").apply { parentFile!!.mkdirs() }.also { it.writeText("x") }
+            db.downloadDao().upsert(row("d", DownloadEntity.DONE, 1, 1, done.path))
+
+            val failure = runCatching { throwingRepo().purgeAll() }.exceptionOrNull()
+
+            assertTrue(failure is IllegalStateException)
+            assertTrue(db.downloadDao().getAll().isEmpty())
+            assertFalse(paths.root.exists())
+        }
 }

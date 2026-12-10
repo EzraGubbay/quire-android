@@ -10,6 +10,8 @@ import com.ezragubbay.quire.core.data.course.CourseSession
 import com.ezragubbay.quire.core.data.course.Loaded
 import com.ezragubbay.quire.core.data.course.SyncState
 import com.ezragubbay.quire.core.designsystem.theme.FileType
+import com.ezragubbay.quire.core.download.DownloadItem
+import com.ezragubbay.quire.core.download.DownloadState
 import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.core.upload.EnqueueResult
 import com.ezragubbay.quire.core.upload.FakeUploadQueue
@@ -21,10 +23,12 @@ import com.ezragubbay.quire.core.upload.UploadTarget
 import com.ezragubbay.quire.feature.courses.files.FileSort
 import com.ezragubbay.quire.feature.upload.UploadMessage
 import com.ezragubbay.quire.sync.FakePinController
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -46,6 +50,7 @@ class CourseViewModelTest {
         val sessions = MutableSharedFlow<Loaded<List<CourseSession>>>(replay = 1)
         val files = MutableSharedFlow<Loaded<List<CourseFile>>>(replay = 1)
         val notes = MutableSharedFlow<Loaded<List<CourseNote>>>(replay = 1)
+        val downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
         val refreshed = mutableListOf<String>()
 
         override fun observeCourse(slug: String): Flow<Loaded<CourseDetail?>> = course
@@ -55,6 +60,8 @@ class CourseViewModelTest {
         override fun observeFiles(slug: String): Flow<Loaded<List<CourseFile>>> = files
 
         override fun observeNotes(slug: String): Flow<Loaded<List<CourseNote>>> = notes
+
+        override fun observeDownloads(slug: String): Flow<Map<String, DownloadState>> = downloads
 
         override suspend fun refresh(slug: String): SyncState {
             refreshed += slug
@@ -149,6 +156,50 @@ class CourseViewModelTest {
                 seen,
             )
         }
+
+    @Test
+    fun preparing_staysOnUntilEveryPickFinishes() =
+        runTest {
+            val vm = vm()
+            val ui = latest(vm)
+            source.emit()
+            val first = CompletableDeferred<Unit>()
+            val second = CompletableDeferred<Unit>()
+            uploads.enqueueGates += first
+            uploads.enqueueGates += second
+
+            vm.onPicked(UploadTab.FILES, emptyList())
+            vm.onPicked(UploadTab.FILES, emptyList())
+            assertTrue((ui() as CourseUiState.Content).preparingUpload)
+
+            first.complete(Unit)
+            assertTrue("one pick is still staging", (ui() as CourseUiState.Content).preparingUpload)
+
+            second.complete(Unit)
+            assertFalse((ui() as CourseUiState.Content).preparingUpload)
+        }
+
+    @Test
+    fun downloads_areExposedInContent() =
+        runTest {
+            val vm = vm()
+            val ui = latest(vm)
+            source.emit(files = listOf(file("f1")))
+            source.downloads.value = mapOf("f1" to DownloadState.Done("/x", 1))
+
+            assertEquals(DownloadState.Done("/x", 1), (ui() as CourseUiState.Content).downloads["f1"])
+        }
+
+    @Test
+    fun downloadStatesFor_keepsOnlyThisCourse() {
+        val items =
+            listOf(
+                DownloadItem("a", "signals", "pdf", DownloadState.Done("/a", 1), 1L),
+                DownloadItem("b", "other", "pdf", DownloadState.Idle, 1L),
+            )
+
+        assertEquals(mapOf("a" to DownloadState.Done("/a", 1)), items.downloadStatesFor("signals"))
+    }
 
     @Test
     fun retryCancelDismiss_delegateToTheQueue() =

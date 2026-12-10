@@ -59,6 +59,23 @@ class ChatApiTest {
         }
 
     @Test
+    fun fileThreadPostsToTheFileAndDecodes200And201() =
+        runBlocking {
+            server.enqueue(fixtureResponse("getOrCreateFileThread.200.json"))
+            server.enqueue(fixtureResponse("getOrCreateFileThread.201.json", code = 201))
+            server.enqueue(fixtureResponse("error.not_found.json", code = 404))
+            repeat(2) {
+                val t = (client.fileThread("sig", "f1") as ApiResult.Success).value
+                assertEquals("7b1e4c2a-5d3f-4a8b-9c6e-2f1d0a9b8c7e", t.documentId)
+                val req = server.takeRequest()
+                assertEquals("POST", req.method)
+                assertEquals("/api/mobile/v1/courses/sig/files/f1/thread", req.path)
+                assertEquals(0L, req.bodySize)
+            }
+            assertTrue(client.fileThread("sig", "f1") is ApiResult.Failure.NotFound)
+        }
+
+    @Test
     fun messagesDecodeCitationsWithoutHref() =
         runBlocking {
             server.enqueue(fixtureResponse("listMessages.200.json"))

@@ -15,7 +15,7 @@ environment variables (CI) or from an untracked `keystore.properties` at the rep
 
 `QUIRE_KEYSTORE_FILE`, `QUIRE_KEYSTORE_PASSWORD`, `QUIRE_KEY_ALIAS`, `QUIRE_KEY_PASSWORD`
 
-Per key the environment wins. If any is missing, `assembleRelease` fails immediately naming the missing keys; debug builds
+Per key a non-blank environment variable wins (a set-but-empty one is ignored). If any is missing, `assembleRelease` fails immediately naming the missing keys; debug builds
 and all checks are unaffected. APK Signature Schemes v1, v2 and v3 are enabled.
 
 `./gradlew verifyNoTrackedSecrets` fails if a `*.jks`, `*.keystore`, `*.p12`, `keystore.properties` or
@@ -46,14 +46,19 @@ The release workflow decodes `QUIRE_KEYSTORE_BASE64` to a temp file and exports 
 
 Create `keystore.properties` (git-ignored) with the four `QUIRE_*` keys above, then run `./gradlew assembleRelease`.
 
+Give `QUIRE_KEYSTORE_FILE` as an absolute path. A relative path is resolved against `app/` (Gradle `file()` in
+`app/build.gradle.kts`), not the repo root. CI passes an absolute path already.
+
 ## Verify a published release (Obtainium)
 
 `scripts/check-release.sh <tag>` (needs `gh`, `apkanalyzer`, `apksigner` on PATH) asserts against the published GitHub
 release: exactly one `.apk` asset, `applicationId` `com.ezragubbay.quire`, `versionName` equal to the tag without `v`,
 the same signing certificate as every earlier release (optionally pin it with `EXPECTED_CERT_SHA256`), and a
 `versionCode` strictly greater than all earlier releases. The pure rules live in
-`buildSrc/.../buildlogic/ReleaseChecks.kt` and are unit-tested by `ReleaseChecksTest` in the `unit-tests` CI job.
-Run it after each release, e.g. `scripts/check-release.sh v1.0.0-rc1`.
+`buildSrc/.../buildlogic/ReleaseChecks.kt` and are unit-tested by `ReleaseChecksTest`; the script itself is exercised
+end to end by `CheckReleaseScriptTest` against fake `gh`, `apkanalyzer` and `apksigner` tools. Both run in the
+`unit-tests` CI job. A tag that has no published release fails with "not found". Run it after each release, e.g.
+`scripts/check-release.sh v1.0.0-rc1`.
 
 ## In-app update prompt
 

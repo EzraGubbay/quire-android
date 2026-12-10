@@ -2,6 +2,14 @@ package com.ezragubbay.quire.core.network
 
 import kotlinx.serialization.Serializable
 
+/** Server-computed semester ordering key (`year`, open-set `term`, comparable `sortKey`). */
+@Serializable
+data class SemesterKeyDto(
+    val year: Int,
+    val term: String,
+    val sortKey: Int,
+)
+
 /** `GET /courses` item. `type` is the server label as sent; unknown values are tolerated. */
 @Serializable
 data class CourseSummaryDto(
@@ -12,6 +20,7 @@ data class CourseSummaryDto(
     val semester: String? = null,
     val type: String = "other",
     val fileCount: Int = 0,
+    val semesterKey: SemesterKeyDto? = null,
 )
 
 /** Per-kind / per-type counts of `GET /courses/{course}`. Keys are server labels (`lecture`, `homework`, ...). */
@@ -32,9 +41,10 @@ data class CourseDetailDto(
     val semester: String? = null,
     val type: String = "other",
     val fileCount: Int = 0,
+    val semesterKey: SemesterKeyDto? = null,
     val counts: CourseCountsDto = CourseCountsDto(),
 ) {
-    fun toSummary() = CourseSummaryDto(slug, id, name, code, semester, type, fileCount)
+    fun toSummary() = CourseSummaryDto(slug, id, name, code, semester, type, fileCount, semesterKey)
 }
 
 /** `GET /courses/{course}/sessions` item; `kind` is `lecture` or `recitation`. */
@@ -68,6 +78,7 @@ data class CourseFileDto(
     val hasOriginal: Boolean = false,
     val hasMarkdown: Boolean = false,
     val updatedAt: String = "",
+    val order: Int = 0,
 )
 
 @Serializable
@@ -94,4 +105,19 @@ data class NoteDetailDto(
     val title: String,
     val updatedAt: String = "",
     val markdown: String = "",
+    /** The body after the server's math-delimiter normalization, what the web reader renders (contract 1.9.0). */
+    val bodyNormalized: String? = null,
+    /** Wiki-links found in the body, resolved by the server (contract 1.9.0). */
+    val links: List<NoteLinkDto> = emptyList(),
+)
+
+/**
+ * One `[[target]]` wiki-link of a note. [kind] is an open string set (`note`, `document`, others later);
+ * [resolvedId] is null when the server found no match.
+ */
+@Serializable
+data class NoteLinkDto(
+    val target: String,
+    val resolvedId: String? = null,
+    val kind: String? = null,
 )

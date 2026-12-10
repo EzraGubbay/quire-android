@@ -6,6 +6,7 @@ import com.ezragubbay.quire.core.database.UploadDao
 import com.ezragubbay.quire.core.network.UploadApi
 import com.ezragubbay.quire.core.upload.ContentResolverUriSource
 import com.ezragubbay.quire.core.upload.UploadDeps
+import com.ezragubbay.quire.core.upload.UploadLimitsStore
 import com.ezragubbay.quire.core.upload.UploadPaths
 import com.ezragubbay.quire.core.upload.UploadQueue
 import com.ezragubbay.quire.core.upload.UploadRepository
@@ -45,11 +46,21 @@ object UploadModule {
 
     @Provides
     @Singleton
+    fun uploadLimitsStore() = UploadLimitsStore()
+
+    @Provides
+    @Singleton
     fun uploadQueue(
         @ApplicationContext context: Context,
         dao: UploadDao,
         scheduler: UploadScheduler,
         paths: UploadPaths,
+        limits: UploadLimitsStore,
     ): UploadQueue =
-        UploadRepository(dao, scheduler, paths, UploadStager(ContentResolverUriSource(context.contentResolver), paths))
+        UploadRepository(
+            dao,
+            scheduler,
+            paths,
+            UploadStager(ContentResolverUriSource(context.contentResolver), paths, limits = { limits.limits.value }),
+        )
 }

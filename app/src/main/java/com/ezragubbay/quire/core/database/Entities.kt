@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -12,7 +13,7 @@ data class CourseEntity(
     val name: String,
     val code: String?,
     val semester: String?,
-    /** Sortable grouping key derived from [semester]; larger is more recent, 0 when unknown. */
+    /** Server sortKey for [semester]; larger is more recent, 0 when the server could not parse the label. */
     val semesterKey: Int,
     val type: String,
     val fileCount: Int,
@@ -67,6 +68,8 @@ data class CourseFileEntity(
     val hasOriginal: Boolean,
     val hasMarkdown: Boolean,
     val updatedAt: String,
+    /** Server list position (ascending); 0 for rows cached before the column existed. */
+    @ColumnInfo(defaultValue = "0") val order: Int,
 )
 
 @Entity(
@@ -82,6 +85,24 @@ data class NoteEntity(
     val sessionKind: String?,
     val sessionNumber: Int?,
     val updatedAt: String,
+)
+
+/**
+ * A note's body cached for offline reading, keyed by note id. Deliberately no foreign key to `notes`: that table is
+ * replaced wholesale on every list refresh, which would wipe the bodies; [NoteDao.replaceForCourse] prunes instead.
+ */
+@Entity(tableName = "note_bodies", indices = [Index("courseSlug")])
+data class NoteBodyEntity(
+    @PrimaryKey val noteId: String,
+    val courseSlug: String,
+    val title: String,
+    val updatedAt: String,
+    val markdown: String,
+    val bodyNormalized: String?,
+    /** `QuireJson` array of the server's resolved wiki-links. */
+    val linksJson: String,
+    val etag: String?,
+    val fetchedAt: Long,
 )
 
 /** Persisted state of one offline download. Room is the source of truth; the worker and repository write it. */

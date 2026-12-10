@@ -6,7 +6,8 @@
     "code": "044130",
     "semester": "Winter 2026",
     "type": "lecture",
-    "fileCount": 12
+    "fileCount": 12,
+    "semesterKey": {"year": 2026, "term": "winter", "sortKey": 20261}
   },
   {
     "slug": "infi-1",
@@ -15,7 +16,8 @@
     "code": "104003",
     "semester": "Winter 2026",
     "type": "lecture",
-    "fileCount": 8
+    "fileCount": 8,
+    "semesterKey": {"year": 2026, "term": "winter", "sortKey": 20261}
   },
   {
     "slug": "intro-to-ml",
@@ -24,6 +26,7 @@
     "code": "236756",
     "semester": "Spring 2026",
     "type": "lecture",
-    "fileCount": 7
+    "fileCount": 7,
+    "semesterKey": {"year": 2026, "term": "spring", "sortKey": 20262}
   }
 ]

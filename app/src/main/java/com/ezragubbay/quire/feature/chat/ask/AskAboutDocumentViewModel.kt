@@ -4,8 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
-import com.ezragubbay.quire.core.data.course.toModel
-import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.navigation.ViewerRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,18 +19,22 @@ data class AskRequest(
     val documentTitle: String,
 )
 
+/** Why 'Ask about this document' could not open a chat. */
+enum class AskFailure { Offline, Other }
+
 /** Drives the viewer's 'Ask about this document' action, scoped to the viewed file (the [ViewerRoute]). */
 @HiltViewModel
 class AskAboutDocumentViewModel
     @Inject
     constructor(
         savedState: SavedStateHandle,
-        private val db: QuireDatabase,
-        private val askAboutDocument: AskAboutDocumentUseCase,
+        private val source: DocumentThreadSource,
     ) : ViewModel() {
         private val route = savedState.toRoute<ViewerRoute>()
         private val channel = Channel<AskRequest>(Channel.BUFFERED)
         val requests = channel.receiveAsFlow()
+        private val failureChannel = Channel<AskFailure>(Channel.BUFFERED)
+        val failures = failureChannel.receiveAsFlow()
         private var asking = false
 
         fun ask() {
@@ -40,16 +42,16 @@ class AskAboutDocumentViewModel
             asking = true
             viewModelScope.launch {
                 try {
-                    val result = askAboutDocument(route.courseSlug, route.fileId)
-                    if (result is ApiResult.Success) {
-                        val title =
-                            db
-                                .fileDao()
-                                .getForCourse(route.courseSlug)
-                                .firstOrNull { it.fileId == route.fileId }
-                                ?.toModel()
-                                ?.title
-                        channel.send(AskRequest(route.courseSlug, result.value.id, title ?: result.value.title))
+                    val result = source.fileThread(route.courseSlug, route.fileId)
+                    when (result) {
+                        is ApiResult.Success -> {
+                            val title = source.cachedTitle(route.courseSlug, route.fileId)
+                            channel.send(AskRequest(route.courseSlug, result.value.id, title ?: result.value.title))
+                        }
+                        is ApiResult.Failure ->
+                            failureChannel.send(
+                                if (result is ApiResult.Failure.Network) AskFailure.Offline else AskFailure.Other,
+                            )
                     }
                 } finally {
                     asking = false

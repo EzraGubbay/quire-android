@@ -3,6 +3,7 @@ package com.ezragubbay.quire.core.database
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,12 +30,12 @@ class CourseDaoTest {
     @After
     fun tearDown() = db.close()
 
-    private fun course(slug: String) =
-        CourseEntity(slug, "id-$slug", slug, null, "Winter 2026", semesterKey("Winter 2026"), "lecture", 0)
+    private fun course(slug: String) = CourseEntity(slug, "id-$slug", slug, null, "Winter 2026", 20261, "lecture", 0)
 
     private fun file(
         id: String,
         slug: String,
+        order: Int = 0,
     ) = CourseFileEntity(
         id,
         slug,
@@ -49,7 +50,24 @@ class CourseDaoTest {
         false,
         false,
         "2026-11-02T09:30:00Z",
+        order,
     )
+
+    @Test
+    fun filesObserveInServerOrder() =
+        runBlocking {
+            db.courseDao().replaceAll(listOf(course("a")))
+            db.fileDao().replaceForCourse("a", listOf(file("A", "a", order = 1), file("B", "a", order = 0)))
+
+            assertEquals(
+                listOf("B", "A"),
+                db
+                    .fileDao()
+                    .observe("a")
+                    .first()
+                    .map { it.title },
+            )
+        }
 
     @Test
     fun deletingCourseCascadesToChildren() =

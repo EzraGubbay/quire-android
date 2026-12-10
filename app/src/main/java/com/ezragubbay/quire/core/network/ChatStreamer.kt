@@ -3,6 +3,7 @@ package com.ezragubbay.quire.core.network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
@@ -11,11 +12,13 @@ import okhttp3.ResponseBody
 import retrofit2.Call
 import retrofit2.Response
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 /**
  * Turns the streaming ask call into a cold, cancellable `Flow<ChatEvent>`. Each collection issues one HTTP call;
- * cancelling the collector closes the response body, which cancels the connection. Pre-stream HTTP failures and
+ * cancelling the collector cancels the call, including while it waits for response headers, and the reader always
+ * closes the response body. Pre-stream HTTP failures and
  * mid-stream I/O failures surface as a terminal [ChatEvent.Error] (never an exception). A question carries an
  * `Idempotency-Key`: sending the same key and question again never stores or answers it twice. A pre-stream 429
  * the server marks retryable means the first attempt is still running: the identical request is re-sent after a
@@ -45,26 +48,35 @@ class ChatStreamer
 
         private fun stream(newCall: () -> Call<ResponseBody>): Flow<ChatEvent> =
             channelFlow {
-                val (call, body) = executeUntilNotBusy(newCall) ?: return@channelFlow
-                launch(Dispatchers.IO) { readBody(body) }
+                val current = AtomicReference<Call<ResponseBody>?>(null)
+                // execute() runs inside the reader so a cancel that lands while it blocks still reaches the call, and
+                // a body that arrives after the cancel is closed by readBody's finally on this same thread.
+                launch(Dispatchers.IO) {
+                    val body = executeUntilNotBusy(newCall, current)
+                    if (body == null) close() else readBody(body)
+                }
                 // On collector cancellation, cancel the CALL (not body.close()): it closes the socket and makes
                 // the blocked reader throw, WITHOUT okio draining the chunked body on this thread while the
                 // reader still holds the same source's AsyncTimeout (that drain caused "Unbalanced enter/exit").
-                awaitClose { call.cancel() }
+                awaitClose { current.get()?.cancel() }
             }.flowOn(Dispatchers.IO)
 
         /**
          * Executes [newCall], re-sending it (a fresh call, so the same key and body) while the server answers a
-         * retryable 429 and the backoff schedule lasts. Returns the call and its stream body, or null after sending
-         * the terminal error.
+         * retryable 429 and the backoff schedule lasts. Each call is published to [current] before the cancellation
+         * check, so either the scope is already cancelled (nothing executes) or the cancel handler sees the call.
+         * Returns the stream body, or null after sending the terminal error.
          */
         @Suppress("ReturnCount") // three exits of one retry loop: network error, success, terminal error
         private suspend fun kotlinx.coroutines.channels.ProducerScope<ChatEvent>.executeUntilNotBusy(
             newCall: () -> Call<ResponseBody>,
-        ): Pair<Call<ResponseBody>, ResponseBody>? {
+            current: AtomicReference<Call<ResponseBody>?>,
+        ): ResponseBody? {
             var attempt = 0
             while (true) {
                 val call = newCall()
+                current.set(call)
+                ensureActive()
                 val response =
                     try {
                         call.execute()
@@ -73,7 +85,7 @@ class ChatStreamer
                         return null
                     }
                 val body = response.body()
-                if (response.isSuccessful && body != null) return call to body
+                if (response.isSuccessful && body != null) return body
                 val error = response.toPreStreamError()
                 if (response.code() == HTTP_TOO_MANY && error.retryable && attempt < busyBackoffMs.size) {
                     delay(busyBackoffMs[attempt++])

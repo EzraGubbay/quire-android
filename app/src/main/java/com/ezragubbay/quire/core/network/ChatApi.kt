@@ -15,6 +15,12 @@ interface ChatApi {
         documentId: String? = null,
     ): ApiResult<ThreadDto>
 
+    /** Server get-or-create of the thread the web Ask panel opens for a file (200 existing, 201 created). */
+    suspend fun fileThread(
+        slug: String,
+        fileId: String,
+    ): ApiResult<ThreadDto>
+
     suspend fun deleteThread(
         slug: String,
         threadId: String,

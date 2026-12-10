@@ -54,6 +54,23 @@ class ThreadRepository
         suspend fun createThread(slug: String): ApiResult<ThreadDto> =
             chat.createThread(slug).also { if (it is ApiResult.Success) db.threadDao().upsert(it.value.toEntity()) }
 
+        /**
+         * Deletes a thread on the server and drops it from the cache. A 404 counts as done: the thread is already
+         * gone on the server, so keeping it cached would only resurrect a ghost row. Any other failure leaves the
+         * cache untouched and is returned.
+         */
+        suspend fun deleteThread(
+            slug: String,
+            threadId: String,
+        ): ApiResult<Unit> =
+            when (val result = chat.deleteThread(slug, threadId)) {
+                is ApiResult.Success, is ApiResult.Failure.NotFound -> {
+                    db.threadDao().delete(threadId)
+                    ApiResult.Success(Unit)
+                }
+                is ApiResult.Failure -> result
+            }
+
         /** The course a "New chat" from the global tab goes to: the latest thread's course, else the first course. */
         suspend fun defaultCourseSlug(): String? =
             db.threadDao().latest()?.courseSlug ?: db

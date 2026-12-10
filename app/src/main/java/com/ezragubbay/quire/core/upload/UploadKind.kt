@@ -20,12 +20,19 @@ enum class UploadTarget(
 /** The course tab the file was picked on. */
 enum class UploadTab { FILES, NOTES }
 
-/** Size ceilings the server enforces (mobile API 1.2.0). */
-object UploadLimits {
-    const val PDF_MAX_BYTES = 100L * 1024 * 1024
-    const val MARKDOWN_MAX_BYTES = 2L * 1024 * 1024
+/**
+ * Size ceilings for an upload. The server's `/me` `limits` win; [FALLBACK] (the values contract 1.2.0 documented) is
+ * only for a server older than contract 1.7.0 that does not report them.
+ */
+data class UploadLimits(
+    val pdfMaxBytes: Long,
+    val markdownMaxBytes: Long,
+) {
+    fun maxFor(format: UploadFormat) = if (format == UploadFormat.PDF) pdfMaxBytes else markdownMaxBytes
 
-    fun maxFor(format: UploadFormat) = if (format == UploadFormat.PDF) PDF_MAX_BYTES else MARKDOWN_MAX_BYTES
+    companion object {
+        val FALLBACK = UploadLimits(pdfMaxBytes = 100L * 1024 * 1024, markdownMaxBytes = 2L * 1024 * 1024)
+    }
 }
 
 /** Why a picked file was not enqueued. */

@@ -12,6 +12,9 @@ import com.ezragubbay.quire.core.data.course.CourseSession
 import com.ezragubbay.quire.core.data.course.Loaded
 import com.ezragubbay.quire.core.data.course.SyncState
 import com.ezragubbay.quire.core.designsystem.theme.FileType
+import com.ezragubbay.quire.core.download.DownloadItem
+import com.ezragubbay.quire.core.download.DownloadRepository
+import com.ezragubbay.quire.core.download.DownloadState
 import com.ezragubbay.quire.core.upload.UploadItem
 import com.ezragubbay.quire.core.upload.UploadQueue
 import com.ezragubbay.quire.core.upload.UploadTab
@@ -37,8 +40,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -57,6 +62,9 @@ interface CourseSource {
 
     fun observeNotes(slug: String): Flow<Loaded<List<CourseNote>>>
 
+    /** Download state per file id for this course; a file without an entry is not downloaded. */
+    fun observeDownloads(slug: String): Flow<Map<String, DownloadState>>
+
     suspend fun refresh(slug: String): SyncState
 }
 
@@ -64,6 +72,7 @@ class RepositoryCourseSource
     @Inject
     constructor(
         private val repository: CourseRepository,
+        private val downloads: DownloadRepository,
     ) : CourseSource {
         override fun observeCourse(slug: String) = repository.observeCourse(slug)
 
@@ -72,6 +81,8 @@ class RepositoryCourseSource
         override fun observeFiles(slug: String) = repository.observeFiles(slug)
 
         override fun observeNotes(slug: String) = repository.observeNotes(slug)
+
+        override fun observeDownloads(slug: String) = downloads.observeAll().map { it.downloadStatesFor(slug) }
 
         override suspend fun refresh(slug: String) = repository.refreshCourse(slug)
     }
@@ -139,6 +150,8 @@ sealed interface CourseUiState {
         val noteUploads: List<UploadItem> = emptyList(),
         /** Picked files are being copied for upload (a large pick can take a while). */
         val preparingUpload: Boolean = false,
+        /** Download state per fileId; a file without an entry is not downloaded. */
+        val downloads: Map<String, DownloadState> = emptyMap(),
     ) : CourseUiState
 }
 
@@ -147,6 +160,10 @@ internal fun List<CourseSession>.timeline(kind: SessionKind): List<CourseSession
     filter { it.kind == kind.key }.sortedWith(
         compareBy<CourseSession> { it.date == null }.thenBy { it.date }.thenBy { it.number },
     )
+
+/** Download state of this course's files, keyed by file id. */
+internal fun List<DownloadItem>.downloadStatesFor(slug: String): Map<String, DownloadState> =
+    filter { it.courseSlug == slug }.associate { it.fileId to it.state }
 
 private data class Bundle(
     val detail: Loaded<CourseDetail?>,
@@ -157,6 +174,16 @@ private data class Bundle(
     val pin: Pair<Boolean, Boolean>,
     val uploads: List<UploadItem> = emptyList(),
     val preparing: Boolean = false,
+    val downloads: Map<String, DownloadState> = emptyMap(),
+)
+
+/** The flows besides the course data that feed the screen state. */
+private data class Extras(
+    val selection: Triple<String?, ArrayList<String>?, String?>,
+    val pin: Pair<Boolean, Boolean>,
+    val uploads: List<UploadItem>,
+    val preparing: Boolean,
+    val downloads: Map<String, DownloadState>,
 )
 
 private fun toUiState(
@@ -213,6 +240,7 @@ private fun toUiState(
         fileUploads = bundle.uploads.filter { it.target == UploadTarget.DOCUMENT },
         noteUploads = bundle.uploads.filter { it.target == UploadTarget.NOTE },
         preparingUpload = bundle.preparing,
+        downloads = bundle.downloads,
     )
 }
 
@@ -238,8 +266,8 @@ class CourseViewModel
 
         private val selection = combine(selectedFilter, fileTypes, fileSort) { f, t, s -> Triple(f, t, s) }
 
-        /** True while picked files are being staged for upload. */
-        private val preparing = MutableStateFlow(false)
+        /** Number of picks being staged for upload; a second pick must not hide the first one's "Preparing". */
+        private val preparing = MutableStateFlow(0)
 
         /** (pinned, cap warning) for this course. */
         private val pinState =
@@ -254,14 +282,26 @@ class CourseViewModel
                 source.observeSessions(slug),
                 source.observeFiles(slug),
                 source.observeNotes(slug),
-                combine(selection, pinState, uploads.observe(slug), preparing) { sel, pin, up, prep ->
-                    Pair(Triple(sel, pin, up), prep)
-                },
-            ) { detail, sessions, files, notes, (core, prep) ->
-                val (sel, pin, up) = core
-                val (selected, types, sort) = sel
+                combine(
+                    selection,
+                    pinState,
+                    uploads.observe(slug),
+                    preparing,
+                    source.observeDownloads(slug),
+                ) { sel, pin, up, prep, dl -> Extras(sel, pin, up, prep > 0, dl) },
+            ) { detail, sessions, files, notes, extras ->
+                val (selected, types, sort) = extras.selection
                 toUiState(
-                    Bundle(detail, sessions.data, files.data, notes.data, pin, up, prep),
+                    Bundle(
+                        detail,
+                        sessions.data,
+                        files.data,
+                        notes.data,
+                        extras.pin,
+                        extras.uploads,
+                        extras.preparing,
+                        extras.downloads,
+                    ),
                     SessionKind.entries.firstOrNull { it.key == selected },
                     slug,
                     parseSelectedTypes(types),
@@ -280,11 +320,11 @@ class CourseViewModel
             uris: List<Uri>,
         ) {
             viewModelScope.launch {
-                preparing.value = true
+                preparing.update { it + 1 }
                 try {
                     uploads.enqueue(slug, tab, uris).messages().forEach { uploadMessages.trySend(it) }
                 } finally {
-                    preparing.value = false
+                    preparing.update { it - 1 }
                 }
             }
         }

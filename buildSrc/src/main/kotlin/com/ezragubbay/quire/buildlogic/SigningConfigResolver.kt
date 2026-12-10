@@ -23,12 +23,15 @@ object SigningConfigResolver {
 
     private val ALL = listOf(KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)
 
-    /** Per key, the environment wins; an untracked keystore.properties fills the gaps. Blank counts as absent. */
+    /**
+     * Per key, a non-blank environment variable wins; an untracked keystore.properties fills the gaps. Blank counts as
+     * absent, so a set-but-empty variable does not hide a valid property.
+     */
     fun resolve(
         env: Map<String, String?>,
         props: Properties?,
     ): SigningResolution {
-        fun value(key: String) = (env[key] ?: props?.getProperty(key))?.takeIf { it.isNotBlank() }
+        fun value(key: String): String? = listOf(env[key], props?.getProperty(key)).firstOrNull { !it.isNullOrBlank() }
         val missing = ALL.filter { value(it) == null }
         if (missing.isNotEmpty()) return SigningResolution.Missing(missing)
         return SigningResolution.Resolved(

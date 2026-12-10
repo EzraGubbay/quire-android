@@ -37,6 +37,12 @@ class ChatRepository
             documentId: String? = null,
         ): ApiResult<ThreadDto> = api.createThread(slug, title, documentId)
 
+        /** The server's get-or-create thread for a file: the same one the web Ask panel opens (200 or 201). */
+        suspend fun fileThread(
+            slug: String,
+            fileId: String,
+        ): ApiResult<ThreadDto> = api.fileThread(slug, fileId)
+
         suspend fun deleteThread(
             slug: String,
             threadId: String,

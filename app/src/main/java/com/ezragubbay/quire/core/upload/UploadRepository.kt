@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /** One row of the course tab's "Uploads" section. */
 data class UploadItem(
@@ -31,6 +32,8 @@ data class UploadItem(
 data class UploadRejected(
     val displayName: String,
     val reason: UploadRejection,
+    /** The cap that was exceeded, for the two too-large reasons; 0 otherwise. */
+    val limitBytes: Long = 0,
 )
 
 data class EnqueueResult(
@@ -76,6 +79,9 @@ class UploadRepository(
     /** Serialises staging, row swaps and the orphan sweep, so the sweep never deletes a just-staged file. */
     private val lock = Mutex()
 
+    /** Bumped by [clearAll]; an enqueue that started before it stops staging further files. */
+    private val generation = AtomicInteger()
+
     override fun observe(courseSlug: String): Flow<List<UploadItem>> =
         dao.observeForCourse(courseSlug).map { rows -> rows.filter { it.state != UploadEntity.DONE }.map(::toItem) }
 
@@ -86,15 +92,23 @@ class UploadRepository(
     ): EnqueueResult =
         // Not cancellable: leaving the screen mid-pick must not strand a staged file without a row.
         withContext(io + NonCancellable) {
+            val gen = generation.get()
             lock.withLock {
                 sweepOrphans()
                 val ids = mutableListOf<String>()
                 val rejections = mutableListOf<UploadRejected>()
                 val toDocuments = mutableListOf<String>()
                 for (uri in uris) {
+                    if (generation.get() != gen) break // sign-out: do not stage the rest of the pick
                     when (val staged = stager.stage(uri, tab)) {
-                        is StageResult.Rejected -> rejections += UploadRejected(staged.displayName, staged.reason)
+                        is StageResult.Rejected ->
+                            rejections +=
+                                UploadRejected(staged.displayName, staged.reason, staged.limitBytes)
                         is StageResult.Staged -> {
+                            if (generation.get() != gen) {
+                                staged.file.delete()
+                                return@withLock EnqueueResult(ids, rejections, toDocuments)
+                            }
                             insertQueued(courseSlug, staged)
                             ids += staged.id
                             if (staged.savedToDocuments) toDocuments += staged.displayName
@@ -144,54 +158,63 @@ class UploadRepository(
         paths.root.listFiles()?.forEach { if (it.absolutePath !in known) it.delete() }
     }
 
+    /** Not cancellable: a tap queued behind a long staging copy must still apply after the screen is left. */
     override suspend fun retry(id: String) {
-        lock.withLock {
-            val row = dao.get(id)?.takeIf { it.state == UploadEntity.FAILED } ?: return
-            val now = clock()
-            if (row.serverFailed) {
-                // A server-side `failed` job is final for its idempotency key: resend the staged file under a new one.
-                val fresh =
-                    row.copy(
-                        id = newId(),
-                        state = UploadEntity.QUEUED,
-                        progressBytes = 0,
-                        serverUploadId = null,
-                        error = null,
-                        serverFailed = false,
-                        createdAt = now,
-                        updatedAt = now,
-                    )
-                dao.delete(row.id)
-                dao.insert(fresh)
-                scheduler.enqueue(fresh.id)
-            } else {
-                // The same key goes out again: a job the server already accepted is simply returned by the POST.
-                dao.update(
-                    row.copy(
-                        state = UploadEntity.QUEUED,
-                        progressBytes = 0,
-                        error = null,
-                        serverUploadId = null,
-                        updatedAt = now,
-                    ),
-                )
-                scheduler.enqueue(row.id)
-            }
+        withContext(NonCancellable) {
+            lock.withLock { retryLocked(id) }
         }
     }
 
+    private suspend fun retryLocked(id: String) {
+        val row = dao.get(id)?.takeIf { it.state == UploadEntity.FAILED } ?: return
+        val now = clock()
+        if (row.serverFailed) {
+            // A server-side `failed` job is final for its idempotency key: resend the staged file under a new one.
+            val fresh =
+                row.copy(
+                    id = newId(),
+                    state = UploadEntity.QUEUED,
+                    progressBytes = 0,
+                    serverUploadId = null,
+                    error = null,
+                    serverFailed = false,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+            dao.delete(row.id)
+            dao.insert(fresh)
+            scheduler.enqueue(fresh.id)
+        } else {
+            // A kept server id means the next run polls the accepted job instead of uploading the file again;
+            // a poll 404 already cleared it, so then the same key is POSTed again.
+            dao.update(
+                row.copy(
+                    state = UploadEntity.QUEUED,
+                    progressBytes = 0,
+                    error = null,
+                    updatedAt = now,
+                ),
+            )
+            scheduler.enqueue(row.id)
+        }
+    }
+
+    /** Not cancellable, for the same reason as [retry]. */
     override suspend fun cancel(id: String) {
-        scheduler.cancel(id)
-        lock.withLock {
-            val row = dao.get(id)
-            dao.delete(id)
-            row?.let { withContext(io) { File(it.localPath).delete() } }
+        withContext(NonCancellable) {
+            scheduler.cancel(id)
+            lock.withLock {
+                val row = dao.get(id)
+                dao.delete(id)
+                row?.let { withContext(io) { File(it.localPath).delete() } }
+            }
         }
     }
 
     override suspend fun dismiss(id: String) = cancel(id)
 
     override suspend fun clearAll() {
+        generation.incrementAndGet() // stops an enqueue that is mid-batch before it stages more files
         try {
             scheduler.cancelAll()
         } finally {
