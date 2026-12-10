@@ -21,6 +21,8 @@ class FakeUploadQueue : UploadQueue {
 
     override fun observe(courseSlug: String): Flow<List<UploadItem>> = items
 
+    override fun observeAll(): Flow<List<UploadItem>> = items
+
     override suspend fun enqueue(
         courseSlug: String,
         tab: UploadTab,

@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.feature.upload
 
+import android.content.Context
 import androidx.annotation.StringRes
 import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.upload.EnqueueResult
@@ -77,3 +78,11 @@ internal fun uploadLimitMb(
         }
     return (bytes / BYTES_PER_MB).toInt()
 }
+
+/** The user-facing sentence for this message. */
+fun UploadMessage.text(context: Context): String =
+    when (this) {
+        is UploadMessage.Rejected ->
+            context.getString(rejectionRes(reason), displayName, uploadLimitMb(reason, limitBytes))
+        is UploadMessage.SavedToDocuments -> context.getString(R.string.upload_saved_to_documents, displayName)
+    }

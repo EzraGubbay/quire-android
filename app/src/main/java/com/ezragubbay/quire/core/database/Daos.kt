@@ -295,6 +295,9 @@ abstract class UploadDao {
     @Query("SELECT * FROM uploads WHERE courseSlug = :slug ORDER BY createdAt, id")
     abstract fun observeForCourse(slug: String): Flow<List<UploadEntity>>
 
+    @Query("SELECT * FROM uploads ORDER BY createdAt, id")
+    abstract fun observeAll(): Flow<List<UploadEntity>>
+
     @Query("SELECT * FROM uploads WHERE id = :id")
     abstract suspend fun get(id: String): UploadEntity?
 

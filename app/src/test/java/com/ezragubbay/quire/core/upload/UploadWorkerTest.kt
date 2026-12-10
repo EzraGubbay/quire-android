@@ -49,6 +49,7 @@ class UploadWorkerTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val pdfBytes = "%PDF-1.7\n".toByteArray() + ByteArray(300_000) { (it % 251).toByte() }
     private val refreshed = mutableListOf<String>()
+    private val outcomes = mutableListOf<UploadOutcome>()
 
     @Before
     fun setUp() {
@@ -77,6 +78,7 @@ class UploadWorkerTest {
             api,
             paths,
             refresh = { refreshed += it },
+            onSettled = { outcomes += it },
             clock = { 7L },
             pollDelaysMillis = listOf(0L, 0L),
         )
@@ -155,6 +157,12 @@ class UploadWorkerTest {
             assertEquals(listOf("c1"), refreshed)
             assertNull(db.uploadDao().get("u1"))
             assertFalse(paths.staged("u1").exists())
+            val outcome = outcomes.single()
+            assertTrue(outcome.success)
+            assertEquals("c1", outcome.courseSlug)
+            assertEquals("Lecture 3.pdf", outcome.displayName)
+            assertEquals(UploadFormat.PDF, outcome.format)
+            assertEquals("6f1c2a52-", outcome.fileId?.take(9))
         }
 
     @Test
@@ -248,6 +256,9 @@ class UploadWorkerTest {
             assertTrue(row.serverFailed)
             assertTrue(paths.staged("u1").exists())
             assertTrue(refreshed.isEmpty())
+            val outcome = outcomes.single()
+            assertFalse(outcome.success)
+            assertEquals("Could not read the PDF: bad xref", outcome.error)
         }
 
     @Test
@@ -257,6 +268,7 @@ class UploadWorkerTest {
             server.enqueue(MockResponse().setResponseCode(503))
             assertEquals(Result.retry(), worker(deps()).doWork())
             assertEquals(UploadEntity.QUEUED, db.uploadDao().get("u1")!!.state)
+            assertTrue(outcomes.isEmpty())
 
             server.enqueue(json(jobJson("done", ""","kind":"document","fileId":"f1"""")).setResponseCode(202))
             assertEquals(Result.success(), worker(deps(), attempt = 1).doWork())
@@ -395,6 +407,7 @@ class UploadWorkerTest {
         runBlocking {
             assertEquals(Result.failure(), worker(deps()).doWork())
             assertEquals(0, server.requestCount)
+            assertTrue(outcomes.isEmpty())
         }
 
     @Test

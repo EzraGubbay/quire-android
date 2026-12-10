@@ -288,6 +288,21 @@ class UploadRepositoryTest {
         }
 
     @Test
+    fun observeAll_spansCoursesOldestFirst_andHidesDoneRows() =
+        runBlocking {
+            val r = repo()
+            r.enqueue("c1", UploadTab.FILES, listOf(pick("a.pdf", pdf), pick("b.pdf", pdf)))
+            r.enqueue("c2", UploadTab.FILES, listOf(pick("c.pdf", pdf)))
+            val done = db.uploadDao().get("s1")!!
+            db.uploadDao().update(done.copy(state = UploadEntity.DONE))
+
+            val items = r.observeAll().first()
+
+            assertEquals(listOf("a.pdf", "c.pdf"), items.map { it.displayName })
+            assertEquals(listOf("c1", "c2"), items.map { it.courseSlug })
+        }
+
+    @Test
     fun staging_doesNotRunOnTheCallersThread() =
         runBlocking {
             val caller = Thread.currentThread().name

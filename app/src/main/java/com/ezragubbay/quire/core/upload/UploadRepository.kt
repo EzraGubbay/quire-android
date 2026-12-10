@@ -24,6 +24,7 @@ data class UploadItem(
     val progressBytes: Long,
     val sizeBytes: Long,
     val error: String?,
+    val courseSlug: String = "",
 ) {
     enum class State { QUEUED, UPLOADING, PROCESSING, FAILED }
 }
@@ -47,6 +48,9 @@ data class EnqueueResult(
 interface UploadQueue {
     fun observe(courseSlug: String): Flow<List<UploadItem>>
 
+    /** Every pending or failed upload across courses, oldest first. */
+    fun observeAll(): Flow<List<UploadItem>>
+
     suspend fun enqueue(
         courseSlug: String,
         tab: UploadTab,
@@ -65,7 +69,7 @@ interface UploadQueue {
     suspend fun clearAll()
 }
 
-@Suppress("LongParameterList") // collaborators plus test seams (clock, ids, dispatcher), all defaulted
+@Suppress("LongParameterList", "TooManyFunctions") // test seams (clock, ids); one method per queue operation
 class UploadRepository(
     private val dao: UploadDao,
     private val scheduler: UploadScheduler,
@@ -84,6 +88,9 @@ class UploadRepository(
 
     override fun observe(courseSlug: String): Flow<List<UploadItem>> =
         dao.observeForCourse(courseSlug).map { rows -> rows.filter { it.state != UploadEntity.DONE }.map(::toItem) }
+
+    override fun observeAll(): Flow<List<UploadItem>> =
+        dao.observeAll().map { rows -> rows.filter { it.state != UploadEntity.DONE }.map(::toItem) }
 
     override suspend fun enqueue(
         courseSlug: String,
@@ -240,5 +247,6 @@ class UploadRepository(
             progressBytes = row.progressBytes,
             sizeBytes = row.sizeBytes,
             error = row.error,
+            courseSlug = row.courseSlug,
         )
 }

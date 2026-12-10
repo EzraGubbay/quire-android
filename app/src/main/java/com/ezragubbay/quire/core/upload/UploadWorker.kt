@@ -27,12 +27,15 @@ import java.io.File
 import java.io.IOException
 
 /** Everything an [UploadWorker] needs; supplied by [UploadWorkerFactory] (or directly in tests). */
+@Suppress("LongParameterList") // collaborators plus defaulted callbacks and test seams
 class UploadDeps(
     val dao: UploadDao,
     val api: UploadApi,
     val paths: UploadPaths,
     /** Force-refreshes the course so the new file or note shows up; best effort. */
     val refresh: suspend (courseSlug: String) -> Unit = {},
+    /** Told once when an upload is done or finally failed (not on a retry or a cancel); best effort. */
+    val onSettled: suspend (UploadOutcome) -> Unit = {},
     val clock: () -> Long = System::currentTimeMillis,
     /** Waits between polls of the server job; one run polls once per entry, then yields to a retry. */
     val pollDelaysMillis: List<Long> = DEFAULT_POLL_DELAYS_MILLIS,
@@ -59,28 +62,63 @@ class UploadWorker(
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
             val row = deps.dao.get(uploadId) ?: return@withContext Result.failure()
-            try {
-                guard(row) ?: run(row)
-            } catch (e: CancellationException) {
-                // Stopped (connectivity lost, run limit): show it as waiting again; the next run resumes, and a
-                // repeated POST is idempotent. A cancelled row is already gone, so this is then a no-op.
-                withContext(NonCancellable) {
-                    mutate { if (it.state == UploadEntity.UPLOADING) it.copy(state = UploadEntity.QUEUED) else it }
+            val result =
+                try {
+                    guard(row) ?: run(row)
+                } catch (e: CancellationException) {
+                    // Stopped (connectivity lost, run limit): show it as waiting again; the next run resumes, and a
+                    // repeated POST is idempotent. A cancelled row is already gone, so this is then a no-op.
+                    withContext(NonCancellable) {
+                        mutate { if (it.state == UploadEntity.UPLOADING) it.copy(state = UploadEntity.QUEUED) else it }
+                    }
+                    throw e
+                } catch (e: NoServerConfiguredException) {
+                    fail(e.message ?: "No server configured")
+                } catch (e: InsecureServerException) {
+                    fail(e.message ?: "Insecure server")
+                } catch (e: IOException) {
+                    transient(e.message ?: "Network error")
+                } catch (e: Exception) {
+                    // Unexpected (an undecodable body, a quirk): record it, never strand the row. The exception
+                    // text can carry response excerpts, so the row shows a fixed message and the detail is logged.
+                    Log.w(TAG, "Unexpected upload error", e)
+                    fail("Unexpected error")
                 }
-                throw e
-            } catch (e: NoServerConfiguredException) {
-                fail(e.message ?: "No server configured")
-            } catch (e: InsecureServerException) {
-                fail(e.message ?: "Insecure server")
-            } catch (e: IOException) {
-                transient(e.message ?: "Network error")
-            } catch (e: Exception) {
-                // Unexpected (an undecodable body, a quirk): record it, never strand the row. The exception text can
-                // carry response excerpts, so the row shows a fixed message and the detail goes to the log.
-                Log.w(TAG, "Unexpected upload error", e)
-                fail("Unexpected error")
-            }
+            // Only a FAILED row reports: a retry leaves the row queued, a cancel removes it.
+            if (result != Result.success()) reportFailure()
+            result
         }
+
+    /** A final failure leaves the row FAILED; a cancelled row is gone, and a retry never gets here. */
+    private suspend fun reportFailure() {
+        val row = deps.dao.get(uploadId)?.takeIf { it.state == UploadEntity.FAILED } ?: return
+        report(outcome(row, success = false, error = row.error))
+    }
+
+    private fun outcome(
+        row: UploadEntity,
+        success: Boolean,
+        error: String? = null,
+        job: UploadJobDto? = null,
+    ) = UploadOutcome(
+        courseSlug = row.courseSlug,
+        displayName = row.displayName,
+        format = UploadFormat.entries.first { it.wire == row.format },
+        success = success,
+        fileId = job?.fileId,
+        noteId = job?.noteId,
+        error = error,
+    )
+
+    private suspend fun report(outcome: UploadOutcome) {
+        try {
+            deps.onSettled(outcome)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best effort: a missing notification never changes the upload's result.
+        }
+    }
 
     /**
      * Run limits. A stopped upload (10-minute limit, lost connectivity) re-POSTs from byte 0, so without a cap a
@@ -173,7 +211,7 @@ class UploadWorker(
     /** A final result for [job] (done / failed), or null while it is still queued or processing. */
     private suspend fun settle(job: UploadJobDto): Result? =
         when (job.status) {
-            STATUS_DONE -> finish()
+            STATUS_DONE -> finish(job)
             STATUS_FAILED -> {
                 mutate {
                     it.copy(
@@ -187,7 +225,7 @@ class UploadWorker(
             else -> null
         }
 
-    private suspend fun finish(): Result {
+    private suspend fun finish(job: UploadJobDto): Result {
         val row = deps.dao.get(uploadId)
         val staged = row?.localPath?.let(::File)
         row?.courseSlug?.let {
@@ -199,6 +237,7 @@ class UploadWorker(
                 // Best effort: the list refreshes on the next sync anyway.
             }
         }
+        if (row != null) report(outcome(row, success = true, job = job))
         staged?.delete()
         deps.dao.delete(uploadId)
         return if (row == null) Result.failure() else Result.success()
