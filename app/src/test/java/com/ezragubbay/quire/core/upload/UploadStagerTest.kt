@@ -34,7 +34,8 @@ class UploadStagerTest {
         paths = UploadPaths(tmp.root)
     }
 
-    private fun stager() = UploadStager(source, paths) { "id${ids++}" }
+    private fun stager(limits: UploadLimits = UploadLimits.FALLBACK) =
+        UploadStager(source, paths, { limits }) { "id${ids++}" }
 
     private fun put(
         name: String?,
@@ -81,7 +82,7 @@ class UploadStagerTest {
 
         val result = stager().stage(uri, UploadTab.NOTES)
 
-        assertEquals(StageResult.Rejected("big.md", UploadRejection.MARKDOWN_TOO_LARGE), result)
+        assertEquals(StageResult.Rejected("big.md", UploadRejection.MARKDOWN_TOO_LARGE, 2L * 1024 * 1024), result)
         assertFalse(paths.staged("id0").exists())
     }
 
@@ -89,7 +90,7 @@ class UploadStagerTest {
     fun reportedOversizeIsRefusedBeforeCopying() {
         val result = stager().stage(put("big.md", "x".toByteArray(), size = 3L * 1024 * 1024), UploadTab.FILES)
 
-        assertEquals(StageResult.Rejected("big.md", UploadRejection.MARKDOWN_TOO_LARGE), result)
+        assertEquals(StageResult.Rejected("big.md", UploadRejection.MARKDOWN_TOO_LARGE, 2L * 1024 * 1024), result)
         assertFalse(
             paths.root.exists() &&
                 paths.root
@@ -97,6 +98,29 @@ class UploadStagerTest {
                     .orEmpty()
                     .isNotEmpty(),
         )
+    }
+
+    @Test
+    fun serverCapSmallerThanTheFallback_isEnforced() {
+        val small = UploadLimits(pdfMaxBytes = 10, markdownMaxBytes = 10)
+
+        val over = stager(small).stage(put("a.md", ByteArray(11) { 'a'.code.toByte() }), UploadTab.FILES)
+        val exact = stager(small).stage(put("b.md", ByteArray(10) { 'a'.code.toByte() }), UploadTab.FILES)
+
+        assertEquals(StageResult.Rejected("a.md", UploadRejection.MARKDOWN_TOO_LARGE, 10), over)
+        assertTrue(exact is StageResult.Staged)
+    }
+
+    @Test
+    fun serverCapLargerThanTheFallback_acceptsAFileTheFallbackWouldRefuse() {
+        val big = UploadLimits(pdfMaxBytes = 100L * 1024 * 1024, markdownMaxBytes = 3L * 1024 * 1024)
+
+        val result =
+            stager(
+                big,
+            ).stage(put("big.md", ByteArray(2 * 1024 * 1024 + 1) { 'a'.code.toByte() }), UploadTab.FILES)
+
+        assertTrue(result is StageResult.Staged)
     }
 
     @Test

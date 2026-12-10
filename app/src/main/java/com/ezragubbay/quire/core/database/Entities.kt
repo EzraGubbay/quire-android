@@ -87,6 +87,24 @@ data class NoteEntity(
     val updatedAt: String,
 )
 
+/**
+ * A note's body cached for offline reading, keyed by note id. Deliberately no foreign key to `notes`: that table is
+ * replaced wholesale on every list refresh, which would wipe the bodies; [NoteDao.replaceForCourse] prunes instead.
+ */
+@Entity(tableName = "note_bodies", indices = [Index("courseSlug")])
+data class NoteBodyEntity(
+    @PrimaryKey val noteId: String,
+    val courseSlug: String,
+    val title: String,
+    val updatedAt: String,
+    val markdown: String,
+    val bodyNormalized: String?,
+    /** `QuireJson` array of the server's resolved wiki-links. */
+    val linksJson: String,
+    val etag: String?,
+    val fetchedAt: Long,
+)
+
 /** Persisted state of one offline download. Room is the source of truth; the worker and repository write it. */
 @Entity(tableName = "downloads", indices = [Index("courseSlug")])
 data class DownloadEntity(

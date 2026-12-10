@@ -170,7 +170,14 @@ fun AppShell(
                     },
                 )
             }
-            composable<NoteReaderRoute> { NoteReaderScreen(onBack = { navController.popBackStack() }) }
+            composable<NoteReaderRoute> { entry ->
+                val slug = entry.toRoute<NoteReaderRoute>().courseSlug
+                NoteReaderScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenNote = { navController.navigate(NoteReaderRoute(slug, it)) },
+                    onOpenFile = { id, page -> navController.navigate(ViewerRoute(slug, id, page)) },
+                )
+            }
             composable<ConversationRoute> { entry ->
                 val route = entry.toRoute<ConversationRoute>()
                 val documentTitle = route.documentTitle

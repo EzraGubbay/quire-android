@@ -61,6 +61,17 @@ class QuireDatabaseMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate6To7_addsNoteBodies() {
+        helper.createDatabase(TEST_DB, 6).close()
+        val db = helper.runMigrationsAndValidate(TEST_DB, 7, true, MIGRATION_6_7)
+        db.query("SELECT COUNT(*) FROM note_bodies").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+        db.close()
+    }
+
     private companion object {
         const val TEST_DB = "migration-test"
     }

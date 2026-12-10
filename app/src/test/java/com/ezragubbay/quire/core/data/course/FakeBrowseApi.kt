@@ -9,6 +9,7 @@ import com.ezragubbay.quire.core.network.CourseSessionDto
 import com.ezragubbay.quire.core.network.CourseSummaryDto
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.NoteDto
+import com.ezragubbay.quire.core.network.NoteFetch
 import com.ezragubbay.quire.core.network.SemesterKeyDto
 import kotlinx.coroutines.CompletableDeferred
 import java.io.IOException
@@ -80,4 +81,18 @@ class FakeBrowseApi : BrowseApi {
         slug: String,
         noteId: String,
     ): ApiResult<NoteDetailDto> = ApiResult.Failure.NotFound()
+
+    /** Scripted conditional-note responses, consumed in order; the last one repeats. Records each sent etag. */
+    var noteFetches: List<ApiResult<NoteFetch>> = listOf(ApiResult.Failure.NotFound())
+    val sentEtags = mutableListOf<String?>()
+    private var noteFetchIndex = 0
+
+    override suspend fun noteIfChanged(
+        slug: String,
+        noteId: String,
+        etag: String?,
+    ): ApiResult<NoteFetch> {
+        sentEtags += etag
+        return noteFetches[minOf(noteFetchIndex++, noteFetches.lastIndex)]
+    }
 }

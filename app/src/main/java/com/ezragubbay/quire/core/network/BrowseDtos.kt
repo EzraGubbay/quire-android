@@ -105,4 +105,19 @@ data class NoteDetailDto(
     val title: String,
     val updatedAt: String = "",
     val markdown: String = "",
+    /** The body after the server's math-delimiter normalization, what the web reader renders (contract 1.9.0). */
+    val bodyNormalized: String? = null,
+    /** Wiki-links found in the body, resolved by the server (contract 1.9.0). */
+    val links: List<NoteLinkDto> = emptyList(),
+)
+
+/**
+ * One `[[target]]` wiki-link of a note. [kind] is an open string set (`note`, `document`, others later);
+ * [resolvedId] is null when the server found no match.
+ */
+@Serializable
+data class NoteLinkDto(
+    val target: String,
+    val resolvedId: String? = null,
+    val kind: String? = null,
 )

@@ -12,6 +12,7 @@ import com.ezragubbay.quire.core.network.SessionEvents
 import com.ezragubbay.quire.core.network.TokenCache
 import com.ezragubbay.quire.core.network.TokenProvider
 import com.ezragubbay.quire.core.network.UploadApi
+import com.ezragubbay.quire.core.upload.UploadLimitsStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -113,6 +114,7 @@ object NetworkModule {
         config: ServerConfigProvider,
         tokens: TokenCache,
         events: SessionEvents,
+        uploadLimits: UploadLimitsStore,
     ): QuireClient =
         QuireClientFactory.create(
             config = config,
@@ -123,5 +125,6 @@ object NetworkModule {
                     allowCleartextLocal = BuildConfig.ALLOW_CLEARTEXT_LOCAL,
                     debugLogging = BuildConfig.DEBUG,
                 ),
+            onMe = { me -> uploadLimits.update(me.limits) },
         )
 }

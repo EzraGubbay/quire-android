@@ -98,6 +98,7 @@ class AppViewModelTest {
         override suspend fun note(
             slug: String,
             noteId: String,
+            ifNoneMatch: String?,
         ) = error("unused")
     }
 

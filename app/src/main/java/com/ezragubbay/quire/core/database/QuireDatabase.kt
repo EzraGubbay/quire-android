@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+@Suppress("TooManyFunctions") // one accessor per DAO
 @Database(
     entities =
         [
@@ -13,6 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
             CourseSessionEntity::class,
             CourseFileEntity::class,
             NoteEntity::class,
+            NoteBodyEntity::class,
             DownloadEntity::class,
             ReadingPositionEntity::class,
             ThreadEntity::class,
@@ -30,6 +32,8 @@ abstract class QuireDatabase : RoomDatabase() {
 
     abstract fun noteDao(): NoteDao
 
+    abstract fun noteBodyDao(): NoteBodyDao
+
     abstract fun searchDao(): SearchDao
 
     abstract fun downloadDao(): DownloadDao
@@ -43,7 +47,7 @@ abstract class QuireDatabase : RoomDatabase() {
     abstract fun uploadDao(): UploadDao
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         const val NAME = "quire.db"
     }
 }
@@ -110,6 +114,20 @@ val MIGRATION_5_6: Migration =
         }
     }
 
+/** 6 -> 7: adds the `note_bodies` table (offline notes, A8). */
+val MIGRATION_6_7: Migration =
+    object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `note_bodies` (`noteId` TEXT NOT NULL, `courseSlug` TEXT NOT NULL, " +
+                    "`title` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `markdown` TEXT NOT NULL, " +
+                    "`bodyNormalized` TEXT, `linksJson` TEXT NOT NULL, `etag` TEXT, `fetchedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`noteId`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_note_bodies_courseSlug` ON `note_bodies` (`courseSlug`)")
+        }
+    }
+
 /** Every migration between exported schema versions. */
 val ALL_MIGRATIONS: Array<Migration> =
-    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

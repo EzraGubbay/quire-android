@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.core.network
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -84,6 +85,17 @@ class BrowseContractTest {
     }
 
     @Test
+    fun noteDetailDecodesLinksAndBody() {
+        val dto = json.decodeFromString<NoteDetailDto>(fixture("getNote.200.json"))
+        assertEquals(3, dto.links.size)
+        assertEquals("note", dto.links[0].kind)
+        assertEquals("document", dto.links[1].kind)
+        assertNull(dto.links[2].resolvedId)
+        assertNull(dto.links[2].kind)
+        assertTrue(dto.bodyNormalized!!.contains("$$\n"))
+    }
+
+    @Test
     fun clientHitsBrowseEndpoints() {
         listOf(
             "listCourses.200.json" to "/api/mobile/v1/courses",
@@ -110,6 +122,26 @@ class BrowseContractTest {
             ),
             paths,
         )
+    }
+
+    @Test
+    fun conditionalNoteFetchHandlesEtagAnd304() {
+        server.enqueue(fixtureResponse("getNote.200.json").setHeader("ETag", "\"v1\""))
+        server.enqueue(MockResponse().setResponseCode(304))
+        server.enqueue(fixtureResponse("error.not_found.json", 404))
+        runBlocking {
+            val first = client.noteIfChanged("c", "n", null) as ApiResult.Success
+            val fresh = first.value as NoteFetch.Fresh
+            assertEquals("\"v1\"", fresh.etag)
+            assertEquals("lecture-3-notes", fresh.note.slug)
+            assertNull(server.takeRequest().getHeader("If-None-Match"))
+
+            val second = client.noteIfChanged("c", "n", "\"v1\"") as ApiResult.Success
+            assertEquals(NoteFetch.NotModified, second.value)
+            assertEquals("\"v1\"", server.takeRequest().getHeader("If-None-Match"))
+
+            assertTrue(client.noteIfChanged("c", "n", null) is ApiResult.Failure.NotFound)
+        }
     }
 
     @Test

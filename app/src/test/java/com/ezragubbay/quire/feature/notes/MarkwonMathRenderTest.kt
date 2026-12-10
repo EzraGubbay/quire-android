@@ -2,6 +2,10 @@ package com.ezragubbay.quire.feature.notes
 
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import com.ezragubbay.quire.core.network.NoteDetailDto
+import com.ezragubbay.quire.core.network.QuireJson
+import com.ezragubbay.quire.core.network.VendoredContract
+import io.noties.markwon.ext.tables.TableRowSpan
 import io.noties.markwon.image.AsyncDrawableSpan
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -52,6 +56,26 @@ class MarkwonMathRenderTest {
     @Test
     fun currencyAndCode_stayText() {
         assertEquals(0, renderedMathSpans("It costs \$5 and \$10; run `echo \$x\$`."))
+    }
+
+    @Test
+    fun vendoredNormalizedBody_typesetsDisplayAndInlineMath() {
+        val note = QuireJson.decodeFromString<NoteDetailDto>(VendoredContract.text("getNote.200.json"))
+        val spans =
+            noteMarkdownBlocks(note.bodyNormalized!!).sumOf { block ->
+                when (block) {
+                    is NoteBlock.Text -> mathSpans(block.markdown)
+                    is NoteBlock.Math -> mathSpans("$$\n${block.latex}\n$$")
+                }
+            }
+        assertEquals(2, spans)
+    }
+
+    @Test
+    fun pipeTables_renderAsTableRows() {
+        val spanned = markwon.toMarkdown("| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |")
+        val rows = spanned.getSpans(0, spanned.length, TableRowSpan::class.java)
+        assertEquals(3, rows.size)
     }
 
     private companion object {

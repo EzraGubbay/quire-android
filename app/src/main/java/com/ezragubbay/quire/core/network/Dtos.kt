@@ -34,6 +34,14 @@ data class MeResponse(
     val login: String,
     val apiVersion: String,
     val device: DeviceDto,
+    /** Server-enforced upload caps (contract 1.7.0+); null from an older server. */
+    val limits: LimitsDto? = null,
+)
+
+@Serializable
+data class LimitsDto(
+    val uploadPdfMaxBytes: Long,
+    val uploadMarkdownMaxBytes: Long,
 )
 
 @Serializable
