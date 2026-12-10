@@ -22,6 +22,8 @@ import com.ezragubbay.quire.MainActivity
 import com.ezragubbay.quire.testing.MockWebServerRule
 import com.ezragubbay.quire.testing.SessionSeedRule
 import com.ezragubbay.quire.testing.Smoke
+import com.ezragubbay.quire.testing.serveCourseBundle
+import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import okhttp3.mockwebserver.RecordedRequest
@@ -128,7 +130,6 @@ class CoursesJourneyTest {
         composeRule.waitForIdle()
 
         // Pull-to-refresh issues a second GET /courses and upserts the cache.
-        enqueueCourses()
         // A plain swipeDown releases with a fling velocity the nested-scroll pull handler consumes before it sees
         // the drag past the threshold. Drive a deliberate finger-like pull instead: many small moves well past the
         // (damped) refresh threshold, a pause to bleed off velocity, then release. A synthetic pull can still be
@@ -295,9 +296,9 @@ class CoursesJourneyTest {
         enqueueCourseDetail() // search is served from Room after one successful sync, offline-capable
         launch()
         openSignalsCourse()
-        // Going back refreshes the course list. Let the course's own bundle (detail, sessions, files, notes) finish
-        // asking first, or that refresh can be handed the files response and the file never reaches Room.
-        server.awaitRequest("/notes")
+        // Leaving the course screen cancels its bundle refresh. The notes request goes out only after the files
+        // response is stored, so once it is served the file is in Room for the search below.
+        server.awaitServed("courses/signals-and-systems/notes")
         // Return to Courses so the search action is in scope, then open full-screen search. The course screen
         // hides the shell chrome (no bottom bar), so leave it via its top-bar back arrow rather than nav-courses
         // (which does not exist here); the bottom bar and the Courses search action return once back on the list.
@@ -315,20 +316,17 @@ class CoursesJourneyTest {
 
     // --- Helpers --------------------------------------------------------------------------------
 
-    /** Enqueues the course list for the launch `GET /courses`. */
+    /** Serves the course list by path (`GET /courses`), for the launch fetch and any later refresh. */
     private fun enqueueCourses() {
-        server.enqueueFixture("courses-list.json")
+        server.serveCourses()
     }
 
     /**
-     * Enqueues a course's detail bundle in the order the course screen fetches it:
-     * `GET /courses/{course}` then `.../sessions`, `.../files`, `.../notes`.
+     * Serves a course's detail bundle by path (`GET /courses/{course}`, `.../sessions`, `.../files`, `.../notes`),
+     * so it does not matter in which order the course screen asks.
      */
     private fun enqueueCourseDetail() {
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture("course-files.json")
-        server.enqueueFixture("course-notes.json")
+        server.serveCourseBundle()
     }
 
     /** The next recorded `GET .../courses` request, skipping the session check. */
