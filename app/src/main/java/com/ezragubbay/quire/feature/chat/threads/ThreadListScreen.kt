@@ -14,22 +14,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -42,6 +52,7 @@ import com.ezragubbay.quire.core.designsystem.component.LoadingSkeleton
 import com.ezragubbay.quire.core.designsystem.component.QuirePullToRefresh
 import com.ezragubbay.quire.core.designsystem.theme.QuireTheme
 import com.ezragubbay.quire.core.network.ThreadDto
+import kotlinx.coroutines.CancellationException
 
 /**
  * A thread list (global or per-course) with loading / empty / error / offline states, pull-to-refresh and a
@@ -60,12 +71,31 @@ fun ThreadListScreen(
     }
     val snackbar = remember { SnackbarHostState() }
     val createFailed = stringResource(R.string.chats_create_failed)
+    val deleted = stringResource(R.string.chats_deleted)
+    val undo = stringResource(R.string.chats_undo)
+    val deleteFailed = stringResource(R.string.chats_delete_failed)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is ThreadsEvent.OpenConversation -> onOpenThread(event.courseSlug, event.threadId)
                 ThreadsEvent.CreateFailed -> snackbar.showSnackbar(createFailed)
-                is ThreadsEvent.Deleted, ThreadsEvent.DeleteFailed -> Unit // the swipe UI arrives in the next commit
+                is ThreadsEvent.Deleted -> {
+                    // The server delete is final, so it waits for the snackbar to end; leaving the screen mid-way
+                    // (the effect is cancelled) commits it too.
+                    val result =
+                        try {
+                            snackbar.showSnackbar(deleted, actionLabel = undo, duration = SnackbarDuration.Short)
+                        } catch (e: CancellationException) {
+                            viewModel.commitDelete(event.threadId)
+                            throw e
+                        }
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.undoDelete(event.threadId)
+                    } else {
+                        viewModel.commitDelete(event.threadId)
+                    }
+                }
+                ThreadsEvent.DeleteFailed -> snackbar.showSnackbar(deleteFailed)
             }
         }
     }
@@ -75,6 +105,7 @@ fun ThreadListScreen(
         snackbar = snackbar,
         onOpenThread = onOpenThread,
         onNewThread = viewModel::newThread,
+        onDeleteThread = viewModel::delete,
         onRefresh = viewModel::refresh,
         onRetry = viewModel::retry,
     )
@@ -87,6 +118,7 @@ internal fun ThreadListContent(
     snackbar: SnackbarHostState,
     onOpenThread: (courseSlug: String, threadId: String) -> Unit,
     onNewThread: () -> Unit,
+    onDeleteThread: (ThreadDto) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -108,7 +140,7 @@ internal fun ThreadListContent(
                         retryTag = "action-retry",
                     )
                 }
-            is ThreadsUiState.Content -> Threads(state, onOpenThread, onRefresh)
+            is ThreadsUiState.Content -> Threads(state, onOpenThread, onDeleteThread, onRefresh)
         }
         ExtendedFloatingActionButton(
             onClick = onNewThread,
@@ -131,6 +163,7 @@ internal fun ThreadListContent(
 private fun Threads(
     state: ThreadsUiState.Content,
     onOpenThread: (String, String) -> Unit,
+    onDeleteThread: (ThreadDto) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val spacing = QuireTheme.spacing
@@ -144,19 +177,62 @@ private fun Threads(
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 items(state.threads, key = { it.id }) { thread ->
-                    Box(Modifier.testTag("thread-row-${thread.id}")) { ThreadRow(thread, onOpenThread) }
+                    // The server delete needs a connection, so a delete is not offered offline.
+                    val delete = { onDeleteThread(thread) }
+                    SwipeToDelete(enabled = !state.offline, onDelete = delete) {
+                        Box(Modifier.testTag("thread-row-${thread.id}")) {
+                            ThreadRow(thread, onOpenThread, onDelete = delete.takeUnless { state.offline })
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** End-to-start swipe to delete; the row leaves the list on delete, so an Undo re-adds it with fresh swipe state. */
+@Composable
+private fun SwipeToDelete(
+    enabled: Boolean,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val currentDelete by rememberUpdatedState(onDelete)
+    val state =
+        rememberSwipeToDismissBoxState(
+            confirmValueChange = {
+                val delete = it == SwipeToDismissBoxValue.EndToStart
+                if (delete) currentDelete()
+                delete
+            },
+        )
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = false,
+        gesturesEnabled = enabled,
+        backgroundContent = {
+            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
+                Box(Modifier.fillMaxSize().padding(horizontal = QuireTheme.spacing.md), Alignment.CenterEnd) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+        },
+        content = { content() },
+    )
+}
+
 @Composable
 private fun ThreadRow(
     thread: ThreadDto,
     onOpenThread: (String, String) -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val spacing = QuireTheme.spacing
+    val deleteLabel = stringResource(R.string.chats_delete_action)
     Surface(
         tonalElevation = 1.dp,
         shape = MaterialTheme.shapes.medium,
@@ -164,7 +240,19 @@ private fun ThreadRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clickable { onOpenThread(thread.courseSlug, thread.id) },
+                .clickable { onOpenThread(thread.courseSlug, thread.id) }
+                .semantics {
+                    // A swipe is not available to every user: TalkBack gets the same action from its menu.
+                    if (onDelete != null) {
+                        customActions =
+                            listOf(
+                                CustomAccessibilityAction(deleteLabel) {
+                                    onDelete()
+                                    true
+                                },
+                            )
+                    }
+                },
     ) {
         Row(
             Modifier.padding(spacing.md),
