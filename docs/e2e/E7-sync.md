@@ -125,6 +125,18 @@ No instrumented journey yet (no emulator in the current workflow): covered by un
 | `share-done` | Closes the result and opens the course when something was queued. |
 | `share-cancel` | Discards the share. |
 
+### Uploads screen — placed by QMOB-E7-S5 (#55)
+
+Reached from the Downloads tab's top bar. Rows reuse the course tabs' `upload-row-{id}`, `upload-state-*` and
+`action-*-upload` tags. No instrumented journey yet (no emulator in the current workflow); deferred.
+
+| Tag | Meaning |
+|---|---|
+| `action-uploads` | Downloads top-bar button that opens the Uploads screen. |
+| `screen-uploads` | The Uploads screen. |
+| `upload-group-{slug}` | A course's header on the screen; tap opens the course. |
+| `uploads-empty` | Nothing is uploading. |
+
 Inherited from earlier epics and reused to reach the surfaces above: `screen-courses`, `course-list`,
 `course-card-{slug}`, `screen-course`, `course-tabs`, `tab-files`, `file-list`, `file-row-{fileId}`
 (E4); `screen-pdf-viewer`, `pdf-page-{n}`, `download-row-{fileId}` (E5); `action-settings`,
