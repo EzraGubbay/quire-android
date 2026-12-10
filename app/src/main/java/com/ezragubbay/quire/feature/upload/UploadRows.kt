@@ -53,7 +53,12 @@ fun UploadTabFrame(
     onDismiss: (String) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val pick = rememberUploadPicker(tab, onPicked)
+    val askNotifications = rememberAskNotificationsOnUpload()
+    val pick =
+        rememberUploadPicker(tab) { uris ->
+            onPicked(uris)
+            askNotifications()
+        }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (preparing) PreparingRow()

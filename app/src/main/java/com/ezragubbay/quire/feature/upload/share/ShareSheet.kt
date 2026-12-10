@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.data.course.Course
 import com.ezragubbay.quire.core.designsystem.theme.QuireTheme
+import com.ezragubbay.quire.feature.upload.rememberAskNotificationsOnUpload
 import com.ezragubbay.quire.feature.upload.text
 
 /** Shows the share sheet over the signed-in shell while a share is pending, and opens the chosen course. */
@@ -36,13 +37,17 @@ fun ShareHost(
     onOpenCourse: (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val askNotifications = rememberAskNotificationsOnUpload()
     LaunchedEffect(viewModel) { viewModel.openCourse.collect(onOpenCourse) }
     if (state == ShareUiState.Hidden) return
     LaunchedEffect(Unit) { viewModel.onSheetShown() }
     ModalBottomSheet(onDismissRequest = viewModel::dismiss) {
         ShareSheetContent(
             state,
-            onChoose = viewModel::choose,
+            onChoose = { slug ->
+                viewModel.choose(slug)
+                askNotifications()
+            },
             onFinish = viewModel::finish,
             onCancel = viewModel::dismiss,
         )

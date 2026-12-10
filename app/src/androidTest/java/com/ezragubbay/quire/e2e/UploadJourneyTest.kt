@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.e2e
 
+import android.Manifest
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
@@ -18,6 +19,7 @@ import androidx.test.espresso.intent.Intents.intending
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
 import androidx.work.Configuration
 import androidx.work.ListenableWorker
 import androidx.work.WorkManager
@@ -79,6 +81,10 @@ class UploadJourneyTest {
 
     @get:Rule(order = 3)
     val composeRule = createEmptyComposeRule()
+
+    // Android 13+ asks on the first upload; granted up front so the dialog cannot cover the app.
+    @get:Rule(order = 4)
+    val notifications: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
 
     @Inject lateinit var db: QuireDatabase
 
