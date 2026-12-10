@@ -232,6 +232,53 @@ class ThreadListViewModelsTest {
         }
 
     @Test
+    fun undoInterruptedByARotation_keepsTheDeletePending_andReoffersUndo() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            val state = latest(vm)
+            val events = mutableListOf<ThreadsEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+            source.recent.emit(Loaded(listOf(thread("a"), thread("b")), SyncState.Synced))
+            vm.delete(thread("a"))
+
+            vm.undoInterrupted("a", configChange = true)
+
+            assertTrue(source.deleteCalls.isEmpty())
+            assertEquals(listOf("b"), (state() as ThreadsUiState.Content).threads.map { it.id })
+            assertEquals(listOf<ThreadsEvent>(ThreadsEvent.Deleted("a"), ThreadsEvent.Deleted("a")), events)
+        }
+
+    @Test
+    fun undoInterruptedByLeavingTheScreen_commitsTheDelete() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            latest(vm)
+            source.recent.emit(Loaded(listOf(thread("a")), SyncState.Synced))
+            vm.delete(thread("a"))
+
+            vm.undoInterrupted("a", configChange = false)
+
+            assertEquals(listOf("sig" to "a"), source.deleteCalls)
+        }
+
+    @Test
+    fun undoInterruptedByARotation_afterTheUndo_doesNothing() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            latest(vm)
+            val events = mutableListOf<ThreadsEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+            source.recent.emit(Loaded(listOf(thread("a")), SyncState.Synced))
+            vm.delete(thread("a"))
+            vm.undoDelete("a")
+
+            vm.undoInterrupted("a", configChange = true)
+
+            assertTrue(source.deleteCalls.isEmpty())
+            assertEquals(listOf<ThreadsEvent>(ThreadsEvent.Deleted("a")), events)
+        }
+
+    @Test
     fun undoRestoresIt_withoutCallingTheServer() =
         runTest {
             val vm = ChatsViewModel(source, commitScope())

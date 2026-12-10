@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.feature.chat.threads
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +75,7 @@ fun ThreadListScreen(
     val deleted = stringResource(R.string.chats_deleted)
     val undo = stringResource(R.string.chats_undo)
     val deleteFailed = stringResource(R.string.chats_delete_failed)
+    val activity = LocalActivity.current
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -81,12 +83,16 @@ fun ThreadListScreen(
                 ThreadsEvent.CreateFailed -> snackbar.showSnackbar(createFailed)
                 is ThreadsEvent.Deleted -> {
                     // The server delete is final, so it waits for the snackbar to end; leaving the screen mid-way
-                    // (the effect is cancelled) commits it too.
+                    // (the effect is cancelled) commits it too, unless the cancellation is a configuration change.
                     val result =
                         try {
                             snackbar.showSnackbar(deleted, actionLabel = undo, duration = SnackbarDuration.Short)
                         } catch (e: CancellationException) {
-                            viewModel.commitDelete(event.threadId)
+                            // A rotation also cancels this effect: keep the delete pending and re-offer Undo then.
+                            viewModel.undoInterrupted(
+                                event.threadId,
+                                configChange = activity?.isChangingConfigurations == true,
+                            )
                             throw e
                         }
                     if (result == SnackbarResult.ActionPerformed) {

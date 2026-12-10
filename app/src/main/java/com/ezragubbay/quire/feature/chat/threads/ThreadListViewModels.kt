@@ -187,6 +187,22 @@ abstract class ThreadListViewModel(
         hidden.update { it.copy(pending = it.pending - id) }
     }
 
+    /**
+     * The screen stopped waiting on the Undo snackbar for [id] without an answer. On a configuration change the
+     * screen is recreated, so the offer is queued again (the VM survives) and the delete stays pending; otherwise the
+     * user left the screen and the delete is committed. A thread that is no longer pending needs neither.
+     */
+    fun undoInterrupted(
+        id: String,
+        configChange: Boolean,
+    ) {
+        if (configChange && id in hidden.value.pending) {
+            eventChannel.trySend(ThreadsEvent.Deleted(id))
+        } else {
+            commitDelete(id)
+        }
+    }
+
     /** Sends the DELETE for a hidden thread. Safe to call more than once: only the first call does anything. */
     fun commitDelete(id: String) {
         var thread: ThreadDto? = null
