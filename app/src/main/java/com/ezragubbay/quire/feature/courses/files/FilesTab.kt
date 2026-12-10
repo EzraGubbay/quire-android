@@ -51,6 +51,8 @@ import com.ezragubbay.quire.core.designsystem.component.FileTypeChip
 import com.ezragubbay.quire.core.designsystem.component.fileTypeLabelRes
 import com.ezragubbay.quire.core.designsystem.theme.FileType
 import com.ezragubbay.quire.core.designsystem.theme.QuireTheme
+import com.ezragubbay.quire.core.download.DownloadState
+import com.ezragubbay.quire.feature.viewer.DownloadStateIndicator
 
 @StringRes
 private fun groupLabelRes(type: FileType): Int =
@@ -91,6 +93,8 @@ fun FilesTab(
     onToggleType: (FileType) -> Unit,
     onSelectSort: (FileSort) -> Unit,
     onOpenFile: (String) -> Unit,
+    /** Download state per file id; a file without an entry is not downloaded. */
+    downloads: Map<String, DownloadState> = emptyMap(),
     /** Extra space under the list, so a floating button never covers the last row. */
     bottomPadding: Dp = 0.dp,
 ) {
@@ -112,7 +116,12 @@ fun FilesTab(
                 view.groups.forEach { group ->
                     item(key = "group-${group.type.tag}") { GroupHeader(group.type) }
                     items(group.files.size, key = { group.files[it].fileId }) { i ->
-                        FileRow(group.files[i], onOpenFile, onInfo = { infoFileId = it })
+                        FileRow(
+                            group.files[i],
+                            downloads[group.files[i].fileId] ?: DownloadState.Idle,
+                            onOpenFile,
+                            onInfo = { infoFileId = it },
+                        )
                     }
                 }
             }
@@ -198,6 +207,7 @@ private fun GroupHeader(type: FileType) {
 @Composable
 private fun FileRow(
     file: CourseFile,
+    download: DownloadState,
     onOpenFile: (String) -> Unit,
     onInfo: (String) -> Unit,
 ) {
@@ -225,6 +235,7 @@ private fun FileRow(
                 )
             }
             FileTypeChip(file.type)
+            DownloadStateIndicator(download)
             IconButton(onClick = { onInfo(file.fileId) }, modifier = Modifier.testTag("file-info-${file.fileId}")) {
                 Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.files_info_more))
             }

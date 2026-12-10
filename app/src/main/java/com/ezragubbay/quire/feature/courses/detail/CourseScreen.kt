@@ -263,6 +263,7 @@ private fun CourseTabs(
                             onToggleFileType,
                             onSelectFileSort,
                             onOpenFile,
+                            downloads = state.downloads,
                             bottomPadding = UPLOAD_FAB_CLEARANCE,
                         )
                     }
