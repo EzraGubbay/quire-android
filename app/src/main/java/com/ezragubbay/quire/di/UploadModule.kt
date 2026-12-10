@@ -2,6 +2,7 @@ package com.ezragubbay.quire.di
 
 import android.content.Context
 import com.ezragubbay.quire.core.data.course.CourseRepository
+import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.database.UploadDao
 import com.ezragubbay.quire.core.network.UploadApi
 import com.ezragubbay.quire.core.upload.ContentResolverUriSource
@@ -12,6 +13,7 @@ import com.ezragubbay.quire.core.upload.UploadPaths
 import com.ezragubbay.quire.core.upload.UploadProgressNotifier
 import com.ezragubbay.quire.core.upload.UploadQueue
 import com.ezragubbay.quire.core.upload.UploadRepository
+import com.ezragubbay.quire.core.upload.UploadResultNotifier
 import com.ezragubbay.quire.core.upload.UploadScheduler
 import com.ezragubbay.quire.core.upload.UploadStager
 import com.ezragubbay.quire.core.upload.WorkManagerUploadScheduler
@@ -40,12 +42,26 @@ object UploadModule {
 
     @Provides
     @Singleton
+    fun uploadResultNotifier(
+        @ApplicationContext context: Context,
+        db: QuireDatabase,
+    ) = UploadResultNotifier(context) { slug ->
+        db
+            .courseDao()
+            .getAll()
+            .firstOrNull { it.slug == slug }
+            ?.name
+    }
+
+    @Provides
+    @Singleton
     fun uploadDeps(
         dao: UploadDao,
         api: UploadApi,
         paths: UploadPaths,
         courses: CourseRepository,
-    ) = UploadDeps(dao, api, paths, refresh = { slug -> courses.refreshCourse(slug) })
+        results: UploadResultNotifier,
+    ) = UploadDeps(dao, api, paths, refresh = { slug -> courses.refreshCourse(slug) }, onSettled = results::post)
 
     @Provides
     @Singleton

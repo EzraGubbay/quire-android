@@ -292,6 +292,9 @@
     <string name="settings_push_test_not_registered">This device isn\'t registered yet</string>
     <string name="settings_push_test_rate_limited">Try again in a moment</string>
     <string name="settings_push_test_unreachable">Couldn\'t reach your server</string>
+    <string name="upload_results_channel_name">Upload results</string>
+    <string name="upload_result_done">Added to %1$s</string>
+    <string name="upload_result_failed">Upload failed: %1$s</string>
     <string name="uploads_channel_name">Uploads</string>
     <plurals name="uploads_progress_title">
         <item quantity="one">Uploading %d file</item>
