@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -12,7 +13,7 @@ data class CourseEntity(
     val name: String,
     val code: String?,
     val semester: String?,
-    /** Sortable grouping key derived from [semester]; larger is more recent, 0 when unknown. */
+    /** Server sortKey for [semester]; larger is more recent, 0 when the server could not parse the label. */
     val semesterKey: Int,
     val type: String,
     val fileCount: Int,
@@ -67,6 +68,8 @@ data class CourseFileEntity(
     val hasOriginal: Boolean,
     val hasMarkdown: Boolean,
     val updatedAt: String,
+    /** Server list position (ascending); 0 for rows cached before the column existed. */
+    @ColumnInfo(defaultValue = "0") val order: Int,
 )
 
 @Entity(

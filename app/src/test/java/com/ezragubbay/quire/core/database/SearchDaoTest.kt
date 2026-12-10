@@ -33,14 +33,29 @@ class SearchDaoTest {
         slug: String,
         name: String,
         code: String? = null,
-    ) = CourseEntity(slug, "id-$slug", name, code, "Winter 2026", semesterKey("Winter 2026"), "lecture", 0)
+    ) = CourseEntity(slug, "id-$slug", name, code, "Winter 2026", 20261, "lecture", 0)
 
     private fun file(
         id: String,
         slug: String,
         title: String,
         type: String = "lecture",
-    ) = CourseFileEntity(id, slug, title, type, null, null, null, null, 1L, true, false, false, "2026-11-02T09:30:00Z")
+    ) = CourseFileEntity(
+        id,
+        slug,
+        title,
+        type,
+        null,
+        null,
+        null,
+        null,
+        1L,
+        true,
+        false,
+        false,
+        "2026-11-02T09:30:00Z",
+        0,
+    )
 
     private fun seed() =
         runBlocking {

@@ -12,7 +12,8 @@
     "hasPdf": true,
     "hasOriginal": true,
     "hasMarkdown": false,
-    "updatedAt": "2026-10-26T09:30:00Z"
+    "updatedAt": "2026-10-26T09:30:00Z",
+    "order": 0
   },
   {
     "fileId": "7a2d3b63-9c1f-4d7b-ae74-3b4b8d2eaf21",
@@ -27,7 +28,8 @@
     "hasPdf": true,
     "hasOriginal": true,
     "hasMarkdown": false,
-    "updatedAt": "2026-10-28T11:00:00Z"
+    "updatedAt": "2026-10-28T11:00:00Z",
+    "order": 1
   },
   {
     "fileId": "9c4f5d85-ba3f-4f9d-cf96-5d6daf40cb43",
@@ -39,7 +41,8 @@
     "hasPdf": true,
     "hasOriginal": false,
     "hasMarkdown": false,
-    "updatedAt": "2026-11-02T09:30:00Z"
+    "updatedAt": "2026-11-02T09:30:00Z",
+    "order": 2
   },
   {
     "fileId": "c3d4e5f6-7081-4b92-8c3d-4e5f60718293",
@@ -54,6 +57,7 @@
     "session": {
       "number": 2,
       "title": "Lecture 2"
-    }
+    },
+    "order": 3
   }
 ]

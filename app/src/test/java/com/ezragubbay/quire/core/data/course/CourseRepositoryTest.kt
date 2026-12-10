@@ -136,15 +136,32 @@ class CourseRepositoryTest {
             api.courses =
                 ApiResult.Success(
                     listOf(
-                        summaryDto("old", semester = "Winter 2025"),
-                        summaryDto("spring", semester = "Spring 2026"),
-                        summaryDto("winter", semester = "Winter 2026"),
+                        summaryDto("old", semester = "Winter 2025", sortKey = 20251),
+                        summaryDto("spring", semester = "Spring 2026", sortKey = 20262),
+                        summaryDto("winter", semester = "Winter 2026", sortKey = 20261),
                     ),
                 )
             repo.refreshCourses()
             val courses = repo.observeCourses().firstMatching { it.data.size == 3 }.data
             assertEquals(listOf("spring", "winter", "old"), courses.map { it.slug })
             assertEquals("Spring 2026", courses.first().semester)
+        }
+
+    @Test
+    fun courseRefreshKeepsServerFileOrder() =
+        runBlocking {
+            api.files =
+                ApiResult.Success(listOf(fileDto("f1", title = "Z", order = 0), fileDto("f2", title = "A", order = 1)))
+            assertEquals(SyncState.Synced, repo.refreshCourse("a"))
+
+            assertEquals(
+                listOf("Z", "A"),
+                repo
+                    .observeFiles("a")
+                    .first()
+                    .data
+                    .map { it.title },
+            )
         }
 
     @Test

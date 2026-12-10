@@ -71,7 +71,7 @@ class LocalAccountDataCleanerTest {
                 execSQL("INSERT INTO courses VALUES ('c', 'id', 'Course', NULL, NULL, 0, 'course', 1)")
                 execSQL("INSERT INTO course_counts VALUES ('c', '{}', '{}', 0)")
                 execSQL("INSERT INTO sessions VALUES ('c', 'lecture', 1, 'T', NULL, '', NULL)")
-                execSQL("INSERT INTO files VALUES ('f1', 'c', 'T', 'pdf', NULL, NULL, NULL, NULL, 1, 1, 0, 0, 'u')")
+                execSQL("INSERT INTO files VALUES ('f1', 'c', 'T', 'pdf', NULL, NULL, NULL, NULL, 1, 1, 0, 0, 'u', 0)")
                 execSQL("INSERT INTO notes VALUES ('n1', 'c', 's', 'T', NULL, NULL, 'u')")
                 execSQL("INSERT INTO threads VALUES ('t1', 'c', 'T', NULL, 'a', 'b')")
                 execSQL("INSERT INTO reading_positions VALUES ('f1', 2, 1)")

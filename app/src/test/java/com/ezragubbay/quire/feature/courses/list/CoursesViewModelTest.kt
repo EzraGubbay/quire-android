@@ -3,7 +3,6 @@ package com.ezragubbay.quire.feature.courses.list
 import com.ezragubbay.quire.core.data.course.Course
 import com.ezragubbay.quire.core.data.course.Loaded
 import com.ezragubbay.quire.core.data.course.SyncState
-import com.ezragubbay.quire.core.database.semesterKey
 import com.ezragubbay.quire.core.network.ApiResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +39,10 @@ class CoursesViewModelTest {
 
     private val source = FakeSource()
 
+    private companion object {
+        val KEYS = mapOf("Winter 2025" to 20251, "Winter 2026" to 20261, "Spring 2026" to 20262, "2027 A" to 20271)
+    }
+
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -50,7 +53,8 @@ class CoursesViewModelTest {
         slug: String,
         semester: String?,
         name: String = slug,
-    ) = Course(slug, "id-$slug", name, "0001", semester, semesterKey(semester), "lecture", 3)
+        semesterKey: Int = KEYS[semester] ?: 0,
+    ) = Course(slug, "id-$slug", name, "0001", semester, semesterKey, "lecture", 3)
 
     private fun failed(offline: Boolean) =
         SyncState.Failed(if (offline) ApiResult.Failure.Network(IOException("down")) else ApiResult.Failure.Server(500))
@@ -93,6 +97,45 @@ class CoursesViewModelTest {
             assertFalse(content.offline)
             assertFalse(content.refreshing)
         }
+
+    @Test
+    fun serverSortKeyOrdersGroupsNotTheLabelText() =
+        runTest {
+            val vm = CoursesViewModel(source)
+            val latest = collectLatest(vm)
+            source.flow.emit(
+                Loaded(listOf(course("a", "Winter 2026"), course("b", "2027 A")), SyncState.Synced),
+            )
+            val content = latest() as CoursesUiState.Content
+            assertEquals(listOf("2027 A", "Winter 2026"), content.groups.map { it.label })
+        }
+
+    @Test
+    fun unknownKeyGroupsSortAfterKnownThenAlphabeticalThenOtherLast() =
+        runTest {
+            val vm = CoursesViewModel(source)
+            val latest = collectLatest(vm)
+            source.flow.emit(
+                Loaded(
+                    listOf(
+                        course("a", null),
+                        course("b", "Zeta"),
+                        course("c", "Alpha"),
+                        course("d", "Winter 2025"),
+                    ),
+                    SyncState.Synced,
+                ),
+            )
+            val content = latest() as CoursesUiState.Content
+            assertEquals(listOf("Winter 2025", "Alpha", "Zeta", null), content.groups.map { it.label })
+        }
+
+    @Test
+    fun semesterSlugIsStable() {
+        assertEquals("winter-2026", semesterSlug("Winter 2026"))
+        assertEquals("other", semesterSlug(null))
+        assertEquals("other", semesterSlug("  "))
+    }
 
     @Test
     fun refreshingWithCache_showsContentRefreshing() =

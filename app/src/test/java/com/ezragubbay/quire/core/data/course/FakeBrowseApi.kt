@@ -9,6 +9,7 @@ import com.ezragubbay.quire.core.network.CourseSessionDto
 import com.ezragubbay.quire.core.network.CourseSummaryDto
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.NoteDto
+import com.ezragubbay.quire.core.network.SemesterKeyDto
 import kotlinx.coroutines.CompletableDeferred
 import java.io.IOException
 
@@ -17,18 +18,29 @@ fun summaryDto(
     name: String = slug,
     semester: String? = "Winter 2026",
     fileCount: Int = 1,
-) = CourseSummaryDto(slug, "id-$slug", name, "0001", semester, "lecture", fileCount)
+    sortKey: Int? = null,
+) = CourseSummaryDto(
+    slug,
+    "id-$slug",
+    name,
+    "0001",
+    semester,
+    "lecture",
+    fileCount,
+    sortKey?.let { SemesterKeyDto(it / 10, "t", it) },
+)
 
 fun detailDto(
     s: CourseSummaryDto,
     counts: CourseCountsDto,
-) = CourseDetailDto(s.slug, s.id, s.name, s.code, s.semester, s.type, s.fileCount, counts)
+) = CourseDetailDto(s.slug, s.id, s.name, s.code, s.semester, s.type, s.fileCount, s.semesterKey, counts)
 
 fun fileDto(
     id: String,
     title: String = id,
     type: String = "lecture",
-) = CourseFileDto(id, title, type, null, null, 3, 100L, true, false, false, "2026-11-02T09:30:00Z")
+    order: Int = 0,
+) = CourseFileDto(id, title, type, null, null, 3, 100L, true, false, false, "2026-11-02T09:30:00Z", order)
 
 fun sessionDto(number: Int) =
     CourseSessionDto("lecture", number, "Lecture $number", "2026-11-0$number", listOf("f$number"), null)
