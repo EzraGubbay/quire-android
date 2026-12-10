@@ -62,11 +62,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.designsystem.component.ErrorState
+import com.ezragubbay.quire.core.markdown.BlockView
 import com.ezragubbay.quire.core.markdown.NoteBlock
 import com.ezragubbay.quire.core.markdown.mathMarkdownBlocks
+import com.ezragubbay.quire.core.markdown.rememberMarkwon
 import com.ezragubbay.quire.core.network.CitationDto
-import com.ezragubbay.quire.feature.notes.BlockView
-import com.ezragubbay.quire.feature.notes.rememberMarkwon
 import kotlinx.coroutines.launch
 
 const val CONVERSATION_TAG = "screen-conversation"

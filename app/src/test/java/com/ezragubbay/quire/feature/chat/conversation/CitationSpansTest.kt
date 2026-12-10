@@ -7,10 +7,9 @@ import android.text.style.TtsSpan
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
 import com.ezragubbay.quire.core.markdown.NoteBlock
+import com.ezragubbay.quire.core.markdown.buildMarkwon
 import com.ezragubbay.quire.core.markdown.mathMarkdownBlocks
 import com.ezragubbay.quire.core.network.CitationDto
-import com.ezragubbay.quire.feature.notes.NoteBlock
-import com.ezragubbay.quire.feature.notes.buildMarkwon
 import io.noties.markwon.image.AsyncDrawableSpan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

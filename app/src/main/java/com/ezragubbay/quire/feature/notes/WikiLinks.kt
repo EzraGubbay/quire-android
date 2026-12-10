@@ -1,12 +1,10 @@
 package com.ezragubbay.quire.feature.notes
 
 import com.ezragubbay.quire.core.data.note.NoteLink
+import com.ezragubbay.quire.core.markdown.WIKI_SCHEME
 import com.ezragubbay.quire.core.markdown.outsideCode
 import java.net.URLDecoder
 import java.net.URLEncoder
-
-/** URL scheme of the in-app destinations [linkWikiTargets] writes; never leaves the app. */
-const val WIKI_SCHEME = "quire-wiki:"
 
 /** Same shape as the web app's `extractWikiLinks`: `[[target]]` or `[[target|label]]`. */
 private val WIKI_LINK = Regex("""\[\[([^\]|]+)(?:\|([^\]]+))?\]\]""")

@@ -18,6 +18,10 @@ private const val DELIM = "$$"
 /**
  * Splits [markdown] into ordered [NoteBlock]s: prose runs and block-math (`$$ … $$`). Delimiters inside fenced code
  * are not math; an unterminated `$$` stays prose. Blank prose runs are dropped. Pure; no Android dependencies.
+ *
+ * Contract: block math is extracted only when `$$` starts a line (leading whitespace allowed). A `$$` that appears
+ * mid-line is left in the prose for the renderer, where Markwon treats it as inline math. Callers that need display
+ * math lifted out of a paragraph must normalise it onto its own lines first (see [normalizeMathDelimiters]).
  */
 fun segmentMarkdown(markdown: String): List<NoteBlock> {
     val lines = markdown.lines()
