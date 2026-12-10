@@ -357,7 +357,9 @@ class ViewerStreamerTest {
         }
     }
 
-    private class TrackedBody(bytes: ByteArray) {
+    private class TrackedBody(
+        bytes: ByteArray,
+    ) {
         var closed = false
         private val source =
             object : ForwardingSource(Buffer().write(bytes)) {

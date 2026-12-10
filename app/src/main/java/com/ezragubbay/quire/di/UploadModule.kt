@@ -55,6 +55,7 @@ object UploadModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // Hilt-injected collaborators
     fun uploadDeps(
         dao: UploadDao,
         api: UploadApi,

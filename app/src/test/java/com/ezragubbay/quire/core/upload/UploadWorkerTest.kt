@@ -75,17 +75,16 @@ class UploadWorkerTest {
     private fun deps(
         api: UploadApi = realApi(),
         serverPicksKind: Boolean = true,
-    ) =
-        UploadDeps(
-            db.uploadDao(),
-            api,
-            paths,
-            refresh = { refreshed += it },
-            onSettled = { outcomes += it },
-            serverPicksKind = { serverPicksKind },
-            clock = { 7L },
-            pollDelaysMillis = listOf(0L, 0L),
-        )
+    ) = UploadDeps(
+        db.uploadDao(),
+        api,
+        paths,
+        refresh = { refreshed += it },
+        onSettled = { outcomes += it },
+        serverPicksKind = { serverPicksKind },
+        clock = { 7L },
+        pollDelaysMillis = listOf(0L, 0L),
+    )
 
     private fun worker(
         deps: UploadDeps,
@@ -105,6 +104,7 @@ class UploadWorkerTest {
         it.writeBytes(bytes)
     }
 
+    @Suppress("LongParameterList") // test fixture with defaulted knobs
     private suspend fun seed(
         name: String = "Lecture 3.pdf",
         target: String = "document",

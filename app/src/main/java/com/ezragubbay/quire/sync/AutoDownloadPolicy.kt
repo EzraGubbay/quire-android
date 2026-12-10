@@ -16,7 +16,8 @@ object AutoDownloadPolicy {
     /**
      * Takes [candidates] in order while [usedBytes] plus their sizes stay within [capBytes]. The first file that
      * would exceed it pauses auto-download: it and everything after it are blocked. [credit] maps a file id to the
-     * bytes its download frees by replacing an older copy; a candidate costs its size minus that credit, and one that costs nothing or less is always allowed.
+     * bytes its download frees by replacing an older copy; a candidate costs its size minus that credit,
+     * and one that costs nothing or less is always allowed.
      */
     fun plan(
         candidates: List<PinFile>,

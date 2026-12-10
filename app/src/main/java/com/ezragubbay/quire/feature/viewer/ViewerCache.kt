@@ -58,7 +58,7 @@ class ViewerCache(
      */
     fun etagFile(target: File) = File(target.path + ETAG_SUFFIX)
 
-    /** The in-flight temporary copy of [target]. Its `~` suffix, like the sidecar's, cannot collide with a cached name. */
+    /** The in-flight temporary copy of [target]; its `~` suffix, like the sidecar's, cannot collide with a name. */
     fun partFile(target: File) = File(target.path + PART_SUFFIX)
 
     /** The stored `ETag` of [target] (quotes kept verbatim), or null when there is no usable validator. */

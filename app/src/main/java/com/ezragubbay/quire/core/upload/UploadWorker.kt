@@ -37,13 +37,13 @@ class UploadDeps(
     val refresh: suspend (courseSlug: String) -> Unit = {},
     /** Told once when an upload is done or finally failed (not on a retry or a cancel); best effort. */
     val onSettled: suspend (UploadOutcome) -> Unit = {},
-    /** Whether the server still picks the kind (contract 1.10.0+); read at POST time, as the server can be downgraded. */
+    /** Whether the server still picks the kind (contract 1.10.0+); read at POST time (a server can be downgraded). */
     val serverPicksKind: () -> Boolean = { true },
     val clock: () -> Long = System::currentTimeMillis,
     /** Waits between polls of the server job; one run polls once per entry, then yields to a retry. */
     val pollDelaysMillis: List<Long> = DEFAULT_POLL_DELAYS_MILLIS,
 ) {
-    /** Set once a "signed out" failure was reported, so N queued uploads give one notification; cleared on a success. */
+    /** Set once a "signed out" failure was reported, so N queued uploads give one notification; cleared on success. */
     internal val signedOutReported = AtomicBoolean(false)
 
     companion object {

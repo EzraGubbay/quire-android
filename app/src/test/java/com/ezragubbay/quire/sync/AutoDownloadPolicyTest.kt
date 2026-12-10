@@ -81,7 +81,13 @@ class AutoDownloadPolicyTest {
 
     @Test
     fun growingFile_isStillBlockedWhenOverCap() {
-        val plan = AutoDownloadPolicy.plan(listOf(file("a", 150)), usedBytes = 600, capBytes = 500, credit = mapOf("a" to 100L))
+        val plan =
+            AutoDownloadPolicy.plan(
+                listOf(file("a", 150)),
+                usedBytes = 600,
+                capBytes = 500,
+                credit = mapOf("a" to 100L),
+            )
         assertEquals(listOf("a"), ids(plan.blocked))
         assertTrue(plan.paused)
     }
