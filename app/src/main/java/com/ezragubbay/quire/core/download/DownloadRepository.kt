@@ -60,22 +60,33 @@ class DownloadRepository(
         row?.let { deleteFiles(it) }
     }
 
+    /**
+     * Cancels all download work and deletes every row and file. A failure to cancel work is rethrown after the rows
+     * and files are gone.
+     */
     suspend fun removeAll() {
-        scheduler.cancelAll()
-        val rows = dao.getAll()
-        dao.deleteAll()
-        rows.forEach { deleteFiles(it) }
+        try {
+            scheduler.cancelAll()
+        } finally {
+            val rows = dao.getAll()
+            dao.deleteAll()
+            rows.forEach { deleteFiles(it) }
+        }
     }
 
     /**
      * Cancels all download work and drops every row that is not [DownloadEntity.DONE] with its partial file; finished
-     * downloads stay. Sign-out uses this so no stale running row outlives the session.
+     * downloads stay. Sign-out uses this so no stale running row outlives the session. A failure to cancel work is
+     * rethrown after the rows and files are gone.
      */
     suspend fun removeUnfinished() {
-        scheduler.cancelAll()
-        dao.getAll().filter { it.state != DownloadEntity.DONE }.forEach {
-            dao.delete(it.fileId)
-            deleteFiles(it)
+        try {
+            scheduler.cancelAll()
+        } finally {
+            dao.getAll().filter { it.state != DownloadEntity.DONE }.forEach {
+                dao.delete(it.fileId)
+                deleteFiles(it)
+            }
         }
     }
 
