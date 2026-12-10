@@ -240,6 +240,9 @@ abstract class ThreadDao {
     @Query("DELETE FROM threads WHERE courseSlug = :slug")
     protected abstract suspend fun deleteForCourse(slug: String)
 
+    @Query("DELETE FROM threads WHERE id = :id")
+    abstract suspend fun delete(id: String)
+
     /** The server's full thread list replaces the cache. */
     @Transaction
     open suspend fun replaceAll(rows: List<ThreadEntity>) {

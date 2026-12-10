@@ -60,6 +60,17 @@ class ThreadListViewModelsTest {
             return created
         }
 
+        var deleteResult: ApiResult<Unit> = ApiResult.Success(Unit)
+        val deleteCalls = mutableListOf<Pair<String, String>>()
+
+        override suspend fun deleteThread(
+            slug: String,
+            threadId: String,
+        ): ApiResult<Unit> {
+            deleteCalls += slug to threadId
+            return deleteResult
+        }
+
         override suspend fun defaultCourseSlug() = defaultCourse
     }
 

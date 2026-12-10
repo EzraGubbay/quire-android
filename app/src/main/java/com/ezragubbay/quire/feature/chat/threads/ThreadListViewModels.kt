@@ -40,6 +40,11 @@ interface ThreadListSource {
 
     suspend fun createThread(slug: String): ApiResult<ThreadDto>
 
+    suspend fun deleteThread(
+        slug: String,
+        threadId: String,
+    ): ApiResult<Unit>
+
     /** Course a new chat from the global tab is created in, or null when no course is known yet. */
     suspend fun defaultCourseSlug(): String?
 }
@@ -58,6 +63,11 @@ class RepositoryThreadListSource
         override suspend fun refreshCourse(slug: String) = repository.refreshCourse(slug)
 
         override suspend fun createThread(slug: String) = repository.createThread(slug)
+
+        override suspend fun deleteThread(
+            slug: String,
+            threadId: String,
+        ) = repository.deleteThread(slug, threadId)
 
         override suspend fun defaultCourseSlug() = repository.defaultCourseSlug()
     }
