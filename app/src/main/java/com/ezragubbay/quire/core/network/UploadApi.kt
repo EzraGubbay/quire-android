@@ -30,12 +30,18 @@ data class UploadJobDto(
  * is idempotent per `Idempotency-Key`, so a retry after a dropped connection never creates a duplicate.
  */
 interface UploadApi {
-    /** [name] is sent URL-encoded by Retrofit; [kind] is `document` or `note`. The body carries the content type. */
+    /**
+     * [name] is sent URL-encoded by Retrofit. Send either [kind] (`document` or `note`) or [autoKind] = true (contract
+     * 1.10.0: the server picks the kind); the server answers 400 to both. A null query parameter is omitted. The body
+     * carries the content type.
+     */
+    @Suppress("LongParameterList") // one parameter per wire field of the endpoint
     @POST("courses/{course}/uploads")
     suspend fun create(
         @Path("course") courseSlug: String,
         @Header("Idempotency-Key") idempotencyKey: String,
-        @Query("kind") kind: String,
+        @Query("kind") kind: String?,
+        @Query("autoKind") autoKind: Boolean?,
         @Query("name") name: String,
         @Body body: RequestBody,
     ): Response<UploadJobDto>

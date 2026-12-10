@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.feature.viewer
 
 import com.ezragubbay.quire.core.network.ContentApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -16,7 +17,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /**
- * Streams the content endpoint into a temporary file (write to `.part`, move into place when complete). Cancellable,
+ * Streams the content endpoint into a temporary file (write to `~part`, move into place when complete). Cancellable,
  * and deliberately free of Room/WorkManager: this is viewing, not downloading.
  *
  * A cached copy is revalidated on every open with `If-None-Match` against the `ETag` stored in a sidecar next to it:
@@ -85,15 +86,25 @@ class ViewerStreamer(
         onProgress: (Long, Long?) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val etag = cache.readEtag(target)
+        // withTimeoutOrNull discards a value produced after the timeout fired, so keep a handle to close it.
+        var late: Response<ResponseBody>? = null
         val response =
             try {
                 // Bounds only the wait for the response headers (the call is streaming); the body copy is not timed.
                 withTimeoutOrNull(revalidateTimeoutMillis) {
-                    api.contentIfNoneMatch(courseSlug, fileId, format, etag)
+                    api.contentIfNoneMatch(courseSlug, fileId, format, etag).also { late = it }
                 }
             } catch (_: IOException) {
                 null
-            } ?: return@withContext
+            } catch (e: CancellationException) {
+                // The caller was cancelled after the response landed: the scope discards it, so close it here.
+                late?.closeBodies()
+                throw e
+            }
+        if (response == null) {
+            late?.closeBodies()
+            return@withContext
+        }
         if (response.code() != HTTP_OK || response.body() == null) {
             response.body()?.close()
             response.errorBody()?.close()
@@ -107,7 +118,7 @@ class ViewerStreamer(
     }
 
     /**
-     * Streams a successful [response] to `<target>.part`, then swaps it in and records its `ETag`. The old validator
+     * Streams a successful [response] to `<target>~part`, then swaps it in and records its `ETag`. The old validator
      * is dropped before the move so a crash in between leaves a copy with no validator (the next open refetches
      * unconditionally) rather than new bytes paired with an old ETag.
      */
@@ -117,7 +128,7 @@ class ViewerStreamer(
         onProgress: (Long, Long?) -> Unit,
     ) {
         target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
+        val part = cache.partFile(target)
         var finished = false
         try {
             val body = response.body()
@@ -168,6 +179,11 @@ class ViewerStreamer(
             onProgress(read, total)
         }
         if (total != null && read != total) throw IOException("Truncated content")
+    }
+
+    private fun Response<ResponseBody>.closeBodies() {
+        body()?.close()
+        errorBody()?.close()
     }
 
     private companion object {

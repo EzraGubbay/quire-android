@@ -1,6 +1,6 @@
 package com.ezragubbay.quire.feature.chat.ask
 
-import com.ezragubbay.quire.core.data.chat.ChatRepository
+import com.ezragubbay.quire.core.data.chat.ThreadRepository
 import com.ezragubbay.quire.core.data.course.toModel
 import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.network.ApiResult
@@ -29,7 +29,7 @@ interface DocumentThreadSource {
 class RepositoryDocumentThreadSource
     @Inject
     constructor(
-        private val repository: ChatRepository,
+        private val repository: ThreadRepository,
         private val db: QuireDatabase,
     ) : DocumentThreadSource {
         override suspend fun fileThread(

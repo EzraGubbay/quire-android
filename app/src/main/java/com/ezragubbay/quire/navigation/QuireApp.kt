@@ -22,6 +22,7 @@ import com.ezragubbay.quire.feature.auth.PairViewModel
 import com.ezragubbay.quire.feature.auth.scan.PairUriParser
 import com.ezragubbay.quire.feature.auth.scan.PairUriResult
 import com.ezragubbay.quire.feature.auth.scan.ScanScreen
+import com.ezragubbay.quire.feature.upload.share.ShareViewModel
 import com.ezragubbay.quire.push.PushTargetResolver
 import kotlinx.serialization.Serializable
 
@@ -51,6 +52,7 @@ fun QuireApp(
     appViewModel: AppViewModel,
     pairViewModel: PairViewModel,
     pushTargetResolver: PushTargetResolver = PushTargetResolver.Unchecked,
+    shareViewModel: ShareViewModel? = null,
 ) {
     val signedIn by appViewModel.signedIn.collectAsStateWithLifecycle()
     val pushTarget by appViewModel.pendingPushTarget.collectAsStateWithLifecycle()
@@ -135,6 +137,7 @@ fun QuireApp(
                     pushTarget = pushTarget,
                     pushTargetResolver = pushTargetResolver,
                     onPushTargetConsumed = appViewModel::onPushTargetConsumed,
+                    shareViewModel = shareViewModel,
                 )
             }
         }

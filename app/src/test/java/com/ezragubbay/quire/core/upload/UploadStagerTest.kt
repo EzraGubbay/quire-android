@@ -34,8 +34,10 @@ class UploadStagerTest {
         paths = UploadPaths(tmp.root)
     }
 
-    private fun stager(limits: UploadLimits = UploadLimits.FALLBACK) =
-        UploadStager(source, paths, { limits }) { "id${ids++}" }
+    private fun stager(
+        limits: UploadLimits = UploadLimits.FALLBACK,
+        serverPicksKind: Boolean = false,
+    ) = UploadStager(source, paths, { limits }, { serverPicksKind }) { "id${ids++}" }
 
     private fun put(
         name: String?,
@@ -180,5 +182,15 @@ class UploadStagerTest {
                     .orEmpty()
                     .isNotEmpty(),
         )
+    }
+
+    @Test
+    fun aNotesTabPdf_isStagedAsAuto_whenTheServerPicksTheKind() {
+        val uri = put("p.pdf", pdf, "application/pdf")
+
+        val result = stager(serverPicksKind = true).stage(uri, UploadTab.NOTES) as StageResult.Staged
+
+        assertEquals(UploadTarget.AUTO, result.target)
+        assertEquals(false, result.savedToDocuments)
     }
 }

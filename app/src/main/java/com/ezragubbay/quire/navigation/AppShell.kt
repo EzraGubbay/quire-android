@@ -14,6 +14,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -46,6 +48,9 @@ import com.ezragubbay.quire.feature.downloads.DownloadsScreen
 import com.ezragubbay.quire.feature.notes.NoteReaderScreen
 import com.ezragubbay.quire.feature.search.SearchScreen
 import com.ezragubbay.quire.feature.settings.SettingsScreen
+import com.ezragubbay.quire.feature.upload.UploadsScreen
+import com.ezragubbay.quire.feature.upload.share.ShareHost
+import com.ezragubbay.quire.feature.upload.share.ShareViewModel
 import com.ezragubbay.quire.feature.viewer.pdf.PdfViewerScreen
 import com.ezragubbay.quire.push.PushTarget
 import com.ezragubbay.quire.push.PushTargetMissing
@@ -57,6 +62,7 @@ import kotlinx.coroutines.withContext
 
 const val ACTION_SETTINGS_TAG = "action-settings"
 const val ACTION_SEARCH_TAG = "action-search"
+const val ACTION_UPLOADS_TAG = "action-uploads"
 const val PUSH_TARGET_MISSING_TAG = "push-target-missing"
 
 /**
@@ -76,20 +82,16 @@ fun AppShell(
     pushTargetResolver: PushTargetResolver = PushTargetResolver.Unchecked,
     onPushTargetConsumed: (PushTarget) -> Unit = {},
     navController: NavHostController = rememberNavController(),
+    shareViewModel: ShareViewModel? = null,
 ) {
     val snackbar = remember { SnackbarHostState() }
     PushTargetEffect(pushTarget, pushTargetResolver, navController, snackbar, onPushTargetConsumed)
+    // Hosted only here (signed in), so a share that arrived while signed out waits for pairing to finish.
+    shareViewModel?.let { ShareHostEffect(it, navController) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
     // Settings, a course and search bring their own top bar; the shell chrome is hidden for them.
-    val onSettings =
-        destination?.hasRoute<SettingsRoute>() == true ||
-            destination?.hasRoute<CourseRoute>() == true ||
-            destination?.hasRoute<SearchRoute>() == true ||
-            destination?.hasRoute<ViewerRoute>() == true ||
-            destination?.hasRoute<NoteReaderRoute>() == true ||
-            destination?.hasRoute<CourseThreadsRoute>() == true ||
-            destination?.hasRoute<ConversationRoute>() == true
+    val onSettings = hasOwnTopBar(destination)
     val current = TopLevelDestination.entries.firstOrNull { destination?.hasRoute(it.route::class) == true }
 
     Scaffold(
@@ -111,6 +113,14 @@ fun AppShell(
                                 modifier = Modifier.testTag(ACTION_SEARCH_TAG),
                             ) {
                                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.courses_search))
+                            }
+                        }
+                        if (current == TopLevelDestination.Downloads) {
+                            TextButton(
+                                onClick = { navController.navigate(UploadsRoute) { launchSingleTop = true } },
+                                modifier = Modifier.testTag(ACTION_UPLOADS_TAG),
+                            ) {
+                                Text(stringResource(R.string.uploads_action))
                             }
                         }
                         IconButton(
@@ -197,6 +207,12 @@ fun AppShell(
             composable<ChatsRoute> {
                 ChatsScreen(onOpenThread = { slug, id -> navController.navigate(ConversationRoute(slug, id)) })
             }
+            composable<UploadsRoute> {
+                UploadsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenCourse = { navController.navigate(CourseRoute(it)) },
+                )
+            }
             composable<SettingsRoute> {
                 SettingsScreen(
                     account = account,
@@ -270,3 +286,21 @@ private fun NavHostController.navigateToTopLevel(tab: TopLevelDestination) {
         restoreState = true
     }
 }
+
+@Composable
+private fun ShareHostEffect(
+    viewModel: ShareViewModel,
+    navController: NavHostController,
+) = ShareHost(viewModel, onOpenCourse = { slug ->
+    navController.navigate(CourseRoute(slug)) { launchSingleTop = true }
+})
+
+private fun hasOwnTopBar(destination: NavDestination?): Boolean =
+    destination?.hasRoute<SettingsRoute>() == true ||
+        destination?.hasRoute<CourseRoute>() == true ||
+        destination?.hasRoute<SearchRoute>() == true ||
+        destination?.hasRoute<ViewerRoute>() == true ||
+        destination?.hasRoute<NoteReaderRoute>() == true ||
+        destination?.hasRoute<CourseThreadsRoute>() == true ||
+        destination?.hasRoute<ConversationRoute>() == true ||
+        destination?.hasRoute<UploadsRoute>() == true

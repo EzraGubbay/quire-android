@@ -15,18 +15,23 @@ object AutoDownloadPolicy {
 
     /**
      * Takes [candidates] in order while [usedBytes] plus their sizes stay within [capBytes]. The first file that
-     * would exceed it pauses auto-download: it and everything after it are blocked.
+     * would exceed it pauses auto-download: it and everything after it are blocked. [credit] maps a file id to the
+     * bytes its download frees by replacing an older copy; a candidate costs its size minus that credit,
+     * and one that costs nothing or less is always allowed.
      */
     fun plan(
         candidates: List<PinFile>,
         usedBytes: Long,
         capBytes: Long,
+        credit: Map<String, Long> = emptyMap(),
     ): AutoDownloadPlan {
         var total = usedBytes
         val allowed = mutableListOf<PinFile>()
         for ((index, file) in candidates.withIndex()) {
-            if (total + file.sizeBytes > capBytes) return AutoDownloadPlan(allowed, candidates.drop(index))
-            total += file.sizeBytes
+            val cost = file.sizeBytes - (credit[file.fileId] ?: 0L)
+            // A replacement that does not grow the store is always fine, even when already over the cap.
+            if (cost > 0 && total + cost > capBytes) return AutoDownloadPlan(allowed, candidates.drop(index))
+            total += cost
             allowed += file
         }
         return AutoDownloadPlan(allowed, emptyList())

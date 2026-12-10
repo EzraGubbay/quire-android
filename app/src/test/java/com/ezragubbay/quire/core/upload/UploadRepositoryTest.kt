@@ -65,13 +65,13 @@ class UploadRepositoryTest {
     @After
     fun tearDown() = db.close()
 
-    private fun repo(): UploadRepository {
+    private fun repo(serverPicksKind: Boolean = false): UploadRepository {
         var next = 0
         return UploadRepository(
             db.uploadDao(),
             scheduler,
             paths,
-            UploadStager(source, paths) { "s${ids++}" },
+            UploadStager(source, paths, serverPicksKind = { serverPicksKind }) { "s${ids++}" },
             clock = { 100L + next++ },
             newId = { "fresh${ids++}" },
         )
@@ -123,6 +123,15 @@ class UploadRepositoryTest {
             assertEquals(listOf("p.pdf"), result.savedToDocuments)
             val rows = db.uploadDao().getAll().associate { it.displayName to it.target }
             assertEquals(mapOf("p.pdf" to "document", "n.md" to "note"), rows)
+        }
+
+    @Test
+    fun pdfOnNotes_whenTheServerPicksTheKind_isQueuedAsAuto_withoutASavedToDocumentsNotice() =
+        runBlocking {
+            val result = repo(serverPicksKind = true).enqueue("c1", UploadTab.NOTES, listOf(pick("p.pdf", pdf)))
+
+            assertTrue(result.savedToDocuments.isEmpty())
+            assertEquals(listOf("auto"), db.uploadDao().getAll().map { it.target })
         }
 
     @Test
@@ -276,6 +285,21 @@ class UploadRepositoryTest {
 
             assertEquals(listOf("a.pdf"), items.map { it.displayName })
             assertEquals(UploadItem.State.QUEUED, items.single().state)
+        }
+
+    @Test
+    fun observeAll_spansCoursesOldestFirst_andHidesDoneRows() =
+        runBlocking {
+            val r = repo()
+            r.enqueue("c1", UploadTab.FILES, listOf(pick("a.pdf", pdf), pick("b.pdf", pdf)))
+            r.enqueue("c2", UploadTab.FILES, listOf(pick("c.pdf", pdf)))
+            val done = db.uploadDao().get("s1")!!
+            db.uploadDao().update(done.copy(state = UploadEntity.DONE))
+
+            val items = r.observeAll().first()
+
+            assertEquals(listOf("a.pdf", "c.pdf"), items.map { it.displayName })
+            assertEquals(listOf("c1", "c2"), items.map { it.courseSlug })
         }
 
     @Test

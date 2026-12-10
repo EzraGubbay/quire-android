@@ -7,32 +7,99 @@ import okhttp3.mockwebserver.QueueDispatcher
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.rules.ExternalResource
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Starts a [MockWebServer] per test and serves JSON fixtures from `androidTest/assets/fixtures/`.
  * Point the app's base URL at [baseUrl] (always ends with `/`).
+ *
+ * Responses come from two places. Requests whose method and path match a route ([serveFixture],
+ * [serveResponse]) are answered by that route, however often and in whatever order they arrive. Every other request
+ * takes the head of the response queue (the `enqueue*` helpers), blocking until one is queued, exactly as a plain
+ * [QueueDispatcher] does. Use routes for requests whose arrival order the app decides (course list and bundle,
+ * the session check) and the queue for what needs sequence (content 200/304/404, chat, upload, pairing).
  */
 class MockWebServerRule(
     private val fixtureDir: String = "fixtures",
     /**
      * Answer the app's launch-time session check (`GET .../me`) with `me.json` outside the response queue, so it
      * cannot consume a response enqueued for a later request. Everything else still comes from the queue.
+     * Installed as a route (any method), so a test can replace it with [serveResponse].
      */
     private val answerSessionCheckOutOfBand: Boolean = false,
 ) : ExternalResource() {
     val server = MockWebServer()
 
+    private val routes = ConcurrentHashMap<RouteKey, Route>()
+
     val baseUrl: String get() = server.url("/").toString()
 
     override fun before() {
-        if (answerSessionCheckOutOfBand) installSessionCheckDispatcher()
+        server.dispatcher = RoutingDispatcher()
+        if (answerSessionCheckOutOfBand) serveFixture("me", "me.json", method = null)
         server.start()
     }
 
     override fun after() {
         server.shutdown()
     }
+
+    /**
+     * Serve the JSON fixture [name] (relative to the fixture dir) with status [code] for every [method] request
+     * whose path ends with `/` + [path] (query string ignored; null [method] matches any). Sticky until replaced:
+     * calling this again for the same method and path replaces the route. The longest matching path wins, so
+     * `courses/x` does not shadow `courses/x/files`.
+     */
+    fun serveFixture(
+        path: String,
+        name: String,
+        code: Int = 200,
+        method: String? = "GET",
+    ) {
+        val body = readFixture(name)
+        serveResponse(path, method) {
+            MockResponse()
+                .setResponseCode(code)
+                .setHeader("Content-Type", "application/json")
+                .setBody(body)
+        }
+    }
+
+    /**
+     * Serve [factory]'s response for every [method] request ending in `/` + [path] (see [serveFixture]). The factory
+     * runs per request: build a new [MockResponse] each time, never share a body [Buffer] between requests.
+     */
+    fun serveResponse(
+        path: String,
+        method: String? = "GET",
+        factory: () -> MockResponse,
+    ) {
+        routes[RouteKey(method, path.trim('/'))] = Route(factory)
+    }
+
+    /**
+     * Blocks until the routes for [path] (any method) have answered at least [times] requests in total, so a test
+     * can prove the app has fetched the old fixture before it swaps a route to the new one.
+     */
+    fun awaitServed(
+        path: String,
+        times: Int = 1,
+        timeoutSeconds: Long = 5,
+    ) {
+        val key = path.trim('/')
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+        while (servedCount(key) < times) {
+            check(System.nanoTime() < deadline) {
+                "Route $path answered ${servedCount(key)} of $times expected requests within ${timeoutSeconds}s"
+            }
+            Thread.sleep(POLL_MILLIS)
+        }
+    }
+
+    private fun servedCount(path: String): Int =
+        routes.entries.filter { it.key.path == path }.sumOf { it.value.served.get() }
 
     /** Queue the fixture [name] (relative to the fixture dir) as the next JSON response. */
     fun enqueueFixture(
@@ -51,10 +118,9 @@ class MockWebServerRule(
         requireNotNull(server.takeRequest(timeoutSeconds, TimeUnit.SECONDS)) { "No request received" }
 
     /**
-     * Blocks until a request whose path ends with [pathSuffix] has reached the server, discarding the recorded
-     * requests before it. Responses are handed out in queue order whatever the path, so a journey calls this to
-     * let a background fetch sequence finish asking before it triggers a request of its own; otherwise that
-     * request can arrive first and be given a response queued for the sequence.
+     * Blocks until a request whose path ends with [pathSuffix] has reached the server and returns it, discarding
+     * the recorded requests before it, so a test can assert on that request's method, headers or body. It does
+     * not order anything: routed requests are answered by their route whenever they arrive.
      */
     fun awaitRequest(
         pathSuffix: String,
@@ -150,17 +216,38 @@ class MockWebServerRule(
         )
     }
 
-    private fun installSessionCheckDispatcher() {
-        val me = readFixture("me.json")
-        server.dispatcher =
-            object : QueueDispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse =
-                    if (request.path?.endsWith("/me") == true) {
-                        MockResponse().setHeader("Content-Type", "application/json").setBody(me)
-                    } else {
-                        super.dispatch(request)
-                    }
+    private class RouteKey(
+        val method: String?,
+        val path: String,
+    ) {
+        override fun equals(other: Any?) = other is RouteKey && other.method == method && other.path == path
+
+        override fun hashCode() = 31 * (method?.hashCode() ?: 0) + path.hashCode()
+    }
+
+    private class Route(
+        val factory: () -> MockResponse,
+    ) {
+        val served = AtomicInteger()
+    }
+
+    /** A [QueueDispatcher] that answers routed requests first, so queue-only callers behave exactly as before. */
+    private inner class RoutingDispatcher : QueueDispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val path = request.requestUrl?.encodedPath.orEmpty()
+            val route =
+                routes.entries
+                    .filter { (key, _) ->
+                        (key.method == null || key.method == request.method) && path.endsWith("/" + key.path)
+                    }.maxByOrNull { it.key.path.length }
+                    ?.value
+            return if (route == null) {
+                super.dispatch(request)
+            } else {
+                route.served.incrementAndGet()
+                route.factory()
             }
+        }
     }
 
     private fun readFixture(name: String): String =
@@ -181,5 +268,6 @@ class MockWebServerRule(
     private companion object {
         /** Small HTTP chunk size so an NDJSON body is split across reads (delta events arrive separately). */
         const val CHUNK_BYTES = 16
+        const val POLL_MILLIS = 25L
     }
 }

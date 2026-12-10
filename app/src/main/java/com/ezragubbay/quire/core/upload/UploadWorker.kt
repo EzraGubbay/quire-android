@@ -25,18 +25,27 @@ import okhttp3.ResponseBody
 import retrofit2.Response
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Everything an [UploadWorker] needs; supplied by [UploadWorkerFactory] (or directly in tests). */
+@Suppress("LongParameterList") // collaborators plus defaulted callbacks and test seams
 class UploadDeps(
     val dao: UploadDao,
     val api: UploadApi,
     val paths: UploadPaths,
     /** Force-refreshes the course so the new file or note shows up; best effort. */
     val refresh: suspend (courseSlug: String) -> Unit = {},
+    /** Told once when an upload is done or finally failed (not on a retry or a cancel); best effort. */
+    val onSettled: suspend (UploadOutcome) -> Unit = {},
+    /** Whether the server still picks the kind (contract 1.10.0+); read at POST time (a server can be downgraded). */
+    val serverPicksKind: () -> Boolean = { true },
     val clock: () -> Long = System::currentTimeMillis,
     /** Waits between polls of the server job; one run polls once per entry, then yields to a retry. */
     val pollDelaysMillis: List<Long> = DEFAULT_POLL_DELAYS_MILLIS,
 ) {
+    /** Set once a "signed out" failure was reported, so N queued uploads give one notification; cleared on success. */
+    internal val signedOutReported = AtomicBoolean(false)
+
     companion object {
         val DEFAULT_POLL_DELAYS_MILLIS = listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
     }
@@ -59,28 +68,64 @@ class UploadWorker(
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
             val row = deps.dao.get(uploadId) ?: return@withContext Result.failure()
-            try {
-                guard(row) ?: run(row)
-            } catch (e: CancellationException) {
-                // Stopped (connectivity lost, run limit): show it as waiting again; the next run resumes, and a
-                // repeated POST is idempotent. A cancelled row is already gone, so this is then a no-op.
-                withContext(NonCancellable) {
-                    mutate { if (it.state == UploadEntity.UPLOADING) it.copy(state = UploadEntity.QUEUED) else it }
+            val result =
+                try {
+                    guard(row) ?: run(row)
+                } catch (e: CancellationException) {
+                    // Stopped (connectivity lost, run limit): show it as waiting again; the next run resumes, and a
+                    // repeated POST is idempotent. A cancelled row is already gone, so this is then a no-op.
+                    withContext(NonCancellable) {
+                        mutate { if (it.state == UploadEntity.UPLOADING) it.copy(state = UploadEntity.QUEUED) else it }
+                    }
+                    throw e
+                } catch (e: NoServerConfiguredException) {
+                    fail(e.message ?: "No server configured")
+                } catch (e: InsecureServerException) {
+                    fail(e.message ?: "Insecure server")
+                } catch (e: IOException) {
+                    transient(e.message ?: "Network error")
+                } catch (e: Exception) {
+                    // Unexpected (an undecodable body, a quirk): record it, never strand the row. The exception
+                    // text can carry response excerpts, so the row shows a fixed message and the detail is logged.
+                    Log.w(TAG, "Unexpected upload error", e)
+                    fail("Unexpected error")
                 }
-                throw e
-            } catch (e: NoServerConfiguredException) {
-                fail(e.message ?: "No server configured")
-            } catch (e: InsecureServerException) {
-                fail(e.message ?: "Insecure server")
-            } catch (e: IOException) {
-                transient(e.message ?: "Network error")
-            } catch (e: Exception) {
-                // Unexpected (an undecodable body, a quirk): record it, never strand the row. The exception text can
-                // carry response excerpts, so the row shows a fixed message and the detail goes to the log.
-                Log.w(TAG, "Unexpected upload error", e)
-                fail("Unexpected error")
-            }
+            // Only a FAILED row reports: a retry leaves the row queued, a cancel removes it.
+            if (result != Result.success()) reportFailure()
+            result
         }
+
+    /** A final failure leaves the row FAILED; a cancelled row is gone, and a retry never gets here. */
+    private suspend fun reportFailure() {
+        val row = deps.dao.get(uploadId)?.takeIf { it.state == UploadEntity.FAILED } ?: return
+        if (row.error == SIGNED_OUT && !deps.signedOutReported.compareAndSet(false, true)) return
+        report(outcome(row, success = false, error = row.error))
+    }
+
+    private fun outcome(
+        row: UploadEntity,
+        success: Boolean,
+        error: String? = null,
+        job: UploadJobDto? = null,
+    ) = UploadOutcome(
+        courseSlug = row.courseSlug,
+        displayName = row.displayName,
+        format = UploadFormat.entries.first { it.wire == row.format },
+        success = success,
+        fileId = job?.fileId,
+        noteId = job?.noteId,
+        error = error,
+    )
+
+    private suspend fun report(outcome: UploadOutcome) {
+        try {
+            deps.onSettled(outcome)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best effort: a missing notification never changes the upload's result.
+        }
+    }
 
     /**
      * Run limits. A stopped upload (10-minute limit, lost connectivity) re-POSTs from byte 0, so without a cap a
@@ -113,7 +158,14 @@ class UploadWorker(
                 val response = post(row, file)
                 if (!response.isSuccessful) return classify(response.code(), response.errorBody(), isPost = true)
                 val job = response.body() ?: return transient("Empty response")
-                mutate { it.copy(serverUploadId = job.uploadId, state = UploadEntity.PROCESSING, error = null) }
+                mutate {
+                    it.copy(
+                        serverUploadId = job.uploadId,
+                        state = UploadEntity.PROCESSING,
+                        error = null,
+                        target = adoptServerKind(it.target, job.kind),
+                    )
+                }
                 settle(job)?.let { return it }
                 job.uploadId
             }
@@ -129,10 +181,14 @@ class UploadWorker(
             val sent = MutableStateFlow(0L)
             val reporter = launch { sent.collect { p -> mutate { it.copy(progressBytes = p) } } }
             try {
+                // An AUTO row staged on a 1.10+ server can be sent to an older one: send the explicit kind then.
+                val auto = row.target == UploadTarget.AUTO.wire && deps.serverPicksKind()
+                val kind = if (row.target == UploadTarget.AUTO.wire) explicitKind(row.format) else row.target
                 deps.api.create(
                     row.courseSlug,
                     row.id,
-                    row.target,
+                    kind.takeUnless { auto },
+                    true.takeIf { auto },
                     row.displayName,
                     ProgressRequestBody(
                         file,
@@ -165,7 +221,7 @@ class UploadWorker(
     /** A final result for [job] (done / failed), or null while it is still queued or processing. */
     private suspend fun settle(job: UploadJobDto): Result? =
         when (job.status) {
-            STATUS_DONE -> finish()
+            STATUS_DONE -> finish(job)
             STATUS_FAILED -> {
                 mutate {
                     it.copy(
@@ -179,7 +235,7 @@ class UploadWorker(
             else -> null
         }
 
-    private suspend fun finish(): Result {
+    private suspend fun finish(job: UploadJobDto): Result {
         val row = deps.dao.get(uploadId)
         val staged = row?.localPath?.let(::File)
         row?.courseSlug?.let {
@@ -190,6 +246,10 @@ class UploadWorker(
             } catch (_: Exception) {
                 // Best effort: the list refreshes on the next sync anyway.
             }
+        }
+        if (row != null) {
+            deps.signedOutReported.set(false)
+            report(outcome(row, success = true, job = job))
         }
         staged?.delete()
         deps.dao.delete(uploadId)
@@ -209,7 +269,7 @@ class UploadWorker(
     ): Result {
         val message = errorBody?.let { serverMessage(it) }
         return when {
-            code == HTTP_UNAUTHORIZED -> fail("Signed out: pair this device again")
+            code == HTTP_UNAUTHORIZED -> fail(SIGNED_OUT)
             code == HTTP_NOT_FOUND && isPost -> fail("Course not found on the server")
             code == HTTP_NOT_FOUND -> {
                 // The poll says the job is gone: forget it, so a retry POSTs the same key again.
@@ -246,6 +306,7 @@ class UploadWorker(
     companion object {
         const val KEY_UPLOAD_ID = "uploadId"
         private const val TAG = "QuireUpload"
+        private const val SIGNED_OUT = "Signed out: pair this device again"
         const val MAX_ATTEMPTS = 5
 
         /** Runs after which an accepted-but-unfinished server job is given up on (about 30 minutes of backoff). */
@@ -271,4 +332,22 @@ private fun serverMessage(body: ResponseBody): String? =
         }
     } catch (_: Exception) {
         null
+    }
+
+/** The kind the pre-1.10.0 client rules choose for [format]: a PDF is a document, markdown is a note. */
+private fun explicitKind(format: String): String =
+    if (format == UploadFormat.PDF.wire) UploadTarget.DOCUMENT.wire else UploadTarget.NOTE.wire
+
+/**
+ * A row staged as [UploadTarget.AUTO] takes the kind the server reported (`document` or `note`), so the UI places it
+ * and a later retry sends that same decision as `kind`. Any other row, or an unknown/absent kind, is left alone.
+ */
+private fun adoptServerKind(
+    current: String,
+    serverKind: String?,
+): String =
+    if (current == UploadTarget.AUTO.wire && serverKind in listOf(UploadTarget.DOCUMENT.wire, UploadTarget.NOTE.wire)) {
+        serverKind.orEmpty()
+    } else {
+        current
     }

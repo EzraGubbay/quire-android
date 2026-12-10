@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.ezragubbay.quire.core.database.DownloadEntity
+import com.ezragubbay.quire.core.database.NoteBodyEntity
 import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.download.DownloadPaths
 import com.ezragubbay.quire.core.download.DownloadRepository
@@ -79,6 +80,7 @@ class LocalAccountDataCleanerTest {
             execSQL("INSERT INTO threads VALUES ('t1', 'c', 'T', NULL, 'a', 'b')")
             execSQL("INSERT INTO reading_positions VALUES ('f1', 2, 1)")
         }
+        db.noteBodyDao().upsert(NoteBodyEntity("n1", "c", "T", "2026-11-02T12:00:00Z", "# Hi", null, "[]", null, 1))
         doneFile = paths.finalFile("c", "d", "pdf").apply { parentFile!!.mkdirs() }.also { it.writeText("done") }
         partFile = paths.partFile("c", "r", "pdf").also { it.writeText("part") }
         orphan = File(paths.root, "c/orphan.bin").also { it.writeText("orphan") }
@@ -103,7 +105,7 @@ class LocalAccountDataCleanerTest {
         }
 
     private val courseCacheTables =
-        listOf("courses", "course_counts", "sessions", "files", "notes", "threads", "reading_positions")
+        listOf("courses", "course_counts", "sessions", "files", "notes", "threads", "reading_positions", "note_bodies")
 
     @Test
     fun clearKeepingDownloads_wipesCachesAndUnfinished_butKeepsFinishedDownloadsAndPins() =

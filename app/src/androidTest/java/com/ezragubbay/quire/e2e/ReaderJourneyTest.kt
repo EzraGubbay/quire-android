@@ -2,8 +2,10 @@ package com.ezragubbay.quire.e2e
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -20,14 +22,14 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import com.ezragubbay.quire.MainActivity
-import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.download.DownloadWorkerFactory
 import com.ezragubbay.quire.testing.MockWebServerRule
 import com.ezragubbay.quire.testing.SessionSeedRule
 import com.ezragubbay.quire.testing.Smoke
+import com.ezragubbay.quire.testing.serveCourseBundle
+import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -91,33 +93,23 @@ class ReaderJourneyTest {
     @get:Rule(order = 3)
     val composeRule = createEmptyComposeRule()
 
-    @Inject lateinit var db: QuireDatabase
-
     @Inject lateinit var workerFactory: DownloadWorkerFactory
 
     private var scenario: ActivityScenario<MainActivity>? = null
 
-    /** Each case starts with no persisted downloads and an empty viewer cache (state survives between cases). */
+    /**
+     * Wires the download worker factory before the app starts. Each case runs in a fresh process with cleared app
+     * data (orchestrator + `clearPackageData`), so no downloads, viewer cache or work survive between cases.
+     */
     @Before
     fun resetOfflineState() {
         hilt.inject()
         // HiltTestApplication is not a WorkManager Configuration.Provider, so wire the download worker factory here.
         val context = ApplicationProvider.getApplicationContext<Context>()
-        // WorkManager initialises once per process, but each case has a fresh Hilt graph (and Room instance), so the
-        // factory it holds delegates to the current case's factory.
         currentWorkerFactory = workerFactory
-        runCatching {
-            WorkManager.initialize(context, Configuration.Builder().setWorkerFactory(DelegatingWorkerFactory).build())
-        } // already initialised by an earlier case in this process
-        WorkManager
-            .getInstance(context)
-            .cancelAllWork()
-            .result
-            .get() // no download work leaks between cases
-        // Direct DAO/file reset: going through DownloadRepository would touch WorkManager before the app starts.
-        runBlocking { db.downloadDao().deleteAll() }
-        context.cacheDir.resolve("viewer").deleteRecursively()
-        context.filesDir.resolve("downloads").deleteRecursively()
+        // The manifest removes the automatic initializer and each case is a cold process, so a double
+        // initialisation should fail loudly rather than be swallowed.
+        WorkManager.initialize(context, Configuration.Builder().setWorkerFactory(DelegatingWorkerFactory).build())
     }
 
     @After
@@ -237,10 +229,10 @@ class ReaderJourneyTest {
         awaitTag("pdf-page-1")
 
         // Idle at first; one tap on the viewer toggle enqueues the download, which reaches DONE.
-        composeRule.onNodeWithTag("download-state-idle").assertIsDisplayed()
+        viewerState("download-state-idle").assertIsDisplayed()
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
-        composeRule.onNodeWithTag("download-state-done").assertIsDisplayed()
+        awaitViewerState("download-state-done")
+        viewerState("download-state-done").assertIsDisplayed()
     }
 
     // un-ignored by QMOB-E5-S3 (#38)
@@ -251,7 +243,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
         pressBack()
 
         // With the file downloaded the server can vanish; reopening still renders from disk.
@@ -285,7 +277,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
         pressBack()
 
         // The Downloads tab lists the downloaded file (with size) and shows total storage used.
@@ -306,7 +298,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
         pressBack()
         pressBack() // course screen -> courses list, where the bottom bar lives
         composeRule.onNodeWithTag("nav-downloads").performClick()
@@ -328,19 +320,18 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-failed")
-        enqueueCourses() // returning to the courses list refreshes it; keep that from eating the retry's PDF
+        awaitViewerState("download-state-failed")
         pressBack()
 
         // A failed download surfaces a failed state with a retry; retrying re-enqueues the work.
         pressBack() // course screen -> courses list, where the bottom bar lives
         composeRule.onNodeWithTag("nav-downloads").performClick()
         awaitTag("download-row-$LECTURE_FILE_ID")
-        composeRule.onNodeWithTag("download-state-failed").assertIsDisplayed()
+        rowState(LECTURE_FILE_ID, "download-state-failed").assertIsDisplayed()
         enqueuePdf() // the retry succeeds
         composeRule.onNodeWithTag("download-retry").performClick()
-        awaitTag("download-state-done")
-        composeRule.onNodeWithTag("download-state-done").assertIsDisplayed()
+        awaitRowState(LECTURE_FILE_ID, "download-state-done")
+        rowState(LECTURE_FILE_ID, "download-state-done").assertIsDisplayed()
     }
 
     // --- Share / save a copy: un-ignored by QMOB-E5-S5 (#40) ------------------------------------
@@ -353,7 +344,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
 
         // A downloaded file can be shared (ACTION_SEND) or saved to the device's Downloads folder.
         composeRule.onNodeWithTag("action-share").assertIsDisplayed()
@@ -395,28 +386,22 @@ class ReaderJourneyTest {
 
     // --- Helpers --------------------------------------------------------------------------------
 
-    /** Enqueues the launch course list. */
+    /** Serves the course list by path (`GET /courses`), for the launch fetch and any later refresh. */
     private fun enqueueCourses() {
-        server.enqueueFixture("courses-list.json")
+        server.serveCourses()
     }
 
     /**
-     * Enqueues a course's detail bundle in the order the course screen fetches it:
-     * `GET /courses/{course}` then `.../sessions`, `.../files`, `.../notes`.
+     * Serves a course's detail bundle by path (`GET /courses/{course}`, `.../sessions`, `.../files`, `.../notes`),
+     * so it does not matter in which order the course screen asks.
      */
     private fun enqueueCourseDetail() {
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture("course-files.json")
-        server.enqueueFixture("course-notes.json")
+        server.serveCourseBundle()
     }
 
     /** Like [enqueueCourseDetail] but with a specific files fixture (e.g. an original-only file). */
     private fun enqueueCourseDetailWithFiles(filesFixture: String) {
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture(filesFixture)
-        server.enqueueFixture("course-notes.json")
+        server.serveCourseBundle(files = filesFixture)
     }
 
     /** Enqueues the 5-page PDF deck as a full `200` content body (Range/ETag per the contract). */
@@ -458,14 +443,12 @@ class ReaderJourneyTest {
         openSignalsCourse()
         composeRule.onNodeWithTag("tab-files").performClick()
         awaitTag("file-list")
-        // The file rows appear once the files response is stored, one step before the bundle's last fetch (notes)
-        // goes out. Let it go first, so a request the caller triggers next cannot be handed the notes response.
-        server.awaitRequest("/notes")
     }
 
     /** Opens the course's Files tab and taps the lecture deck row to drive the open-file flow. */
     private fun openLectureFile() {
         openFilesTab()
+        awaitTag("file-row-$LECTURE_FILE_ID") // the empty state shares the file-list tag
         composeRule.onNodeWithTag("file-row-$LECTURE_FILE_ID").performClick()
     }
 
@@ -473,6 +456,7 @@ class ReaderJourneyTest {
     private fun reopenLectureFile() {
         composeRule.onNodeWithTag("tab-files").performClick()
         awaitTag("file-list")
+        awaitTag("file-row-$LECTURE_FILE_ID")
         composeRule.onNodeWithTag("file-row-$LECTURE_FILE_ID").performClick()
     }
 
@@ -486,6 +470,36 @@ class ReaderJourneyTest {
     private fun awaitTag(tag: String) {
         composeRule.waitUntil(TIMEOUT_MS) {
             composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** The download-state indicator inside the viewer's action bar only (not a Downloads-tab or Files-tab row). */
+    private fun viewerState(tag: String) = composeRule.onNode(viewerStateMatcher(tag), useUnmergedTree = true)
+
+    /** The download-state indicator inside the row of [fileId] only (not the viewer bar or another row). */
+    private fun rowState(
+        fileId: String,
+        tag: String,
+    ) = composeRule.onNode(rowStateMatcher(fileId, tag), useUnmergedTree = true)
+
+    private fun awaitViewerState(tag: String) = awaitMatcher(viewerStateMatcher(tag))
+
+    private fun awaitRowState(
+        fileId: String,
+        tag: String,
+    ) = awaitMatcher(rowStateMatcher(fileId, tag))
+
+    private fun viewerStateMatcher(tag: String) =
+        hasTestTag(tag) and hasAnyAncestor(hasTestTag("viewer-download-actions"))
+
+    private fun rowStateMatcher(
+        fileId: String,
+        tag: String,
+    ) = hasTestTag(tag) and hasAnyAncestor(hasTestTag("download-row-$fileId"))
+
+    private fun awaitMatcher(matcher: SemanticsMatcher) {
+        composeRule.waitUntil(TIMEOUT_MS) {
+            composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
