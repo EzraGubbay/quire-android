@@ -39,6 +39,33 @@ class ViewerCacheTest {
         assertTrue(cache.etagFile(fresh).exists())
     }
 
+    @Test fun trim_keepsAnOriginalWhoseTitleEndsInEtag() {
+        val cache = ViewerCache(tmp.root)
+        val original = cache.fileFor("f9", "original", "notes.etag").also { it.parentFile!!.mkdirs() }
+        original.writeBytes(ByteArray(4))
+        val pdf = put(cache, "a.pdf", 4, 1_000L, "\"a\"")
+
+        cache.trim()
+
+        assertTrue("an original titled *.etag is not an orphan sidecar", original.exists())
+        assertTrue(pdf.exists())
+        assertTrue(cache.etagFile(pdf).exists())
+    }
+
+    @Test fun trim_evictedOriginalTitledEtag_takesItsOwnSidecar() {
+        val cache = ViewerCache(tmp.root, capBytes = 10)
+        val old = cache.fileFor("f9", "original", "notes.etag").also { it.parentFile!!.mkdirs() }
+        old.writeBytes(ByteArray(6))
+        old.setLastModified(1_000L)
+        cache.writeEtag(old, "\"o\"")
+        val fresh = put(cache, "b.pdf", 6, 2_000L)
+
+        cache.trim(keep = fresh)
+
+        assertFalse(old.exists())
+        assertFalse(cache.etagFile(old).exists())
+    }
+
     @Test fun trim_sidecarBytesDoNotCountTowardCap() {
         val cache = ViewerCache(tmp.root, capBytes = 10)
         val a = put(cache, "a.pdf", 5, 1_000L, "\"a-very-long-etag-value\"")

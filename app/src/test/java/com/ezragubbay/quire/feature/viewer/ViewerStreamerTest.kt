@@ -288,7 +288,7 @@ class ViewerStreamerTest {
             val first = open()
             server.takeRequest()
             assertEquals("f1-My_Deck.pptx", first.name)
-            assertTrue(File(first.path + ".etag").exists())
+            assertTrue(cache.etagFile(first).exists())
 
             server.enqueue(MockResponse().setResponseCode(304))
             val second = open()
