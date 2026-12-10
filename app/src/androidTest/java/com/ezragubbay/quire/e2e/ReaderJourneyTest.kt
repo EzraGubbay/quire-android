@@ -2,8 +2,10 @@ package com.ezragubbay.quire.e2e
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -237,10 +239,10 @@ class ReaderJourneyTest {
         awaitTag("pdf-page-1")
 
         // Idle at first; one tap on the viewer toggle enqueues the download, which reaches DONE.
-        composeRule.onNodeWithTag("download-state-idle").assertIsDisplayed()
+        viewerState("download-state-idle").assertIsDisplayed()
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
-        composeRule.onNodeWithTag("download-state-done").assertIsDisplayed()
+        awaitViewerState("download-state-done")
+        viewerState("download-state-done").assertIsDisplayed()
     }
 
     // un-ignored by QMOB-E5-S3 (#38)
@@ -251,7 +253,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
         pressBack()
 
         // With the file downloaded the server can vanish; reopening still renders from disk.
@@ -285,7 +287,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
         pressBack()
 
         // The Downloads tab lists the downloaded file (with size) and shows total storage used.
@@ -306,7 +308,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
         pressBack()
         pressBack() // course screen -> courses list, where the bottom bar lives
         composeRule.onNodeWithTag("nav-downloads").performClick()
@@ -328,7 +330,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-failed")
+        awaitViewerState("download-state-failed")
         enqueueCourses() // returning to the courses list refreshes it; keep that from eating the retry's PDF
         pressBack()
 
@@ -336,11 +338,11 @@ class ReaderJourneyTest {
         pressBack() // course screen -> courses list, where the bottom bar lives
         composeRule.onNodeWithTag("nav-downloads").performClick()
         awaitTag("download-row-$LECTURE_FILE_ID")
-        composeRule.onNodeWithTag("download-state-failed").assertIsDisplayed()
+        rowState(LECTURE_FILE_ID, "download-state-failed").assertIsDisplayed()
         enqueuePdf() // the retry succeeds
         composeRule.onNodeWithTag("download-retry").performClick()
-        awaitTag("download-state-done")
-        composeRule.onNodeWithTag("download-state-done").assertIsDisplayed()
+        awaitRowState(LECTURE_FILE_ID, "download-state-done")
+        rowState(LECTURE_FILE_ID, "download-state-done").assertIsDisplayed()
     }
 
     // --- Share / save a copy: un-ignored by QMOB-E5-S5 (#40) ------------------------------------
@@ -353,7 +355,7 @@ class ReaderJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
         composeRule.onNodeWithTag("viewer-download-toggle").performClick()
-        awaitTag("download-state-done")
+        awaitViewerState("download-state-done")
 
         // A downloaded file can be shared (ACTION_SEND) or saved to the device's Downloads folder.
         composeRule.onNodeWithTag("action-share").assertIsDisplayed()
@@ -486,6 +488,36 @@ class ReaderJourneyTest {
     private fun awaitTag(tag: String) {
         composeRule.waitUntil(TIMEOUT_MS) {
             composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** The download-state indicator inside the viewer's action bar only (not a Downloads-tab or Files-tab row). */
+    private fun viewerState(tag: String) = composeRule.onNode(viewerStateMatcher(tag), useUnmergedTree = true)
+
+    /** The download-state indicator inside the row of [fileId] only (not the viewer bar or another row). */
+    private fun rowState(
+        fileId: String,
+        tag: String,
+    ) = composeRule.onNode(rowStateMatcher(fileId, tag), useUnmergedTree = true)
+
+    private fun awaitViewerState(tag: String) = awaitMatcher(viewerStateMatcher(tag))
+
+    private fun awaitRowState(
+        fileId: String,
+        tag: String,
+    ) = awaitMatcher(rowStateMatcher(fileId, tag))
+
+    private fun viewerStateMatcher(tag: String) =
+        hasTestTag(tag) and hasAnyAncestor(hasTestTag("viewer-download-actions"))
+
+    private fun rowStateMatcher(
+        fileId: String,
+        tag: String,
+    ) = hasTestTag(tag) and hasAnyAncestor(hasTestTag("download-row-$fileId"))
+
+    private fun awaitMatcher(matcher: SemanticsMatcher) {
+        composeRule.waitUntil(TIMEOUT_MS) {
+            composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
