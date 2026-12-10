@@ -3,6 +3,7 @@ package com.ezragubbay.quire.buildlogic
 /**
  * Pure release-asset rules behind `scripts/check-release.sh` (Obtainium compatibility).
  * Each check returns null when it passes, or a human-readable failure message.
+ * The script is tested end to end by CheckReleaseScriptTest; change both together.
  */
 object ReleaseChecks {
     fun singleApk(assetNames: List<String>): String? {
