@@ -14,7 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -35,6 +35,11 @@ import org.junit.rules.TemporaryFolder
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * The store and registrar stay on a real dispatcher on purpose: these tests block the test thread in
+ * `MockWebServer.takeRequest` while the registrar's real-time debounce reads the store, so a store on the test
+ * scheduler would deadlock. The bodies still run in `runTest(timeout = …)` so every wait is bounded.
+ */
 class PushControlsTest {
     @get:Rule val logs = PushLogRule()
 
@@ -99,7 +104,7 @@ class PushControlsTest {
 
     @Test
     fun setCategory_persists_andABurstOfFlipsSendsOnePutWithTheFinalCategories() =
-        runBlocking {
+        runTest(timeout = 30.seconds) {
             server.enqueue(fixtureResponse("putPushRegistration.200.json"))
             val controls = controls()
 
@@ -118,7 +123,7 @@ class PushControlsTest {
 
     @Test
     fun aFlipDuringAnInFlightPut_sendsASecondPutWithTheLatestCategories() =
-        runBlocking {
+        runTest(timeout = 30.seconds) {
             server.enqueue(fixtureResponse("putPushRegistration.200.json").setBodyDelay(3, TimeUnit.SECONDS))
             server.enqueue(fixtureResponse("putPushRegistration.200.json"))
             val controls = controls()
@@ -135,7 +140,7 @@ class PushControlsTest {
 
     @Test
     fun notConfigured_storesTheSwitch_butSendsNothing() =
-        runBlocking {
+        runTest(timeout = 30.seconds) {
             val controls = controls(NoopTokenSource)
 
             // Subscribed, with the stored value in hand, before the flip: a DataStore collector that starts while a
@@ -161,7 +166,7 @@ class PushControlsTest {
 
     @Test
     fun sendTest_callerLeavesMidUnregistered_theReRegistrationStillHappens() =
-        runBlocking {
+        runTest(timeout = 30.seconds) {
             server.enqueue(
                 MockResponse()
                     .setResponseCode(200)
