@@ -39,15 +39,13 @@ fun ShareHost(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val askNotifications = rememberAskNotificationsOnUpload()
     LaunchedEffect(viewModel) { viewModel.openCourse.collect(onOpenCourse) }
+    LaunchedEffect(viewModel) { viewModel.uploadStarted.collect { askNotifications() } }
     if (state == ShareUiState.Hidden) return
     LaunchedEffect(Unit) { viewModel.onSheetShown() }
     ModalBottomSheet(onDismissRequest = viewModel::dismiss) {
         ShareSheetContent(
             state,
-            onChoose = { slug ->
-                viewModel.choose(slug)
-                askNotifications()
-            },
+            onChoose = viewModel::choose,
             onFinish = viewModel::finish,
             onCancel = viewModel::dismiss,
         )
