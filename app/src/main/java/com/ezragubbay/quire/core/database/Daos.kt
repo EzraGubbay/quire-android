@@ -157,12 +157,12 @@ abstract class NoteBodyDao {
     @Query("DELETE FROM note_bodies WHERE noteId = :noteId")
     abstract suspend fun delete(noteId: String)
 
-    /** Marks the cached body as freshly validated (a 304) without rewriting it. */
+    /** Marks the cached body as freshly validated (a 304) without rewriting it. Returns the rows updated. */
     @Query("UPDATE note_bodies SET fetchedAt = :fetchedAt WHERE noteId = :noteId")
     abstract suspend fun touch(
         noteId: String,
         fetchedAt: Long,
-    )
+    ): Int
 }
 
 @Dao

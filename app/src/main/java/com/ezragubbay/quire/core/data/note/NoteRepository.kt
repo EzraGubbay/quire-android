@@ -46,11 +46,19 @@ class NoteRepository(
         noteId: String,
     ): ApiResult.Failure? {
         val cached = dao.get(noteId)
-        return when (val result = api.noteIfChanged(slug, noteId, cached?.etag)) {
+        val first = api.noteIfChanged(slug, noteId, cached?.etag)
+        // A 304 means "keep what you have", but the row can be gone (cleared or deleted since the read above):
+        // fetch the body once more, unconditionally, instead of leaving the reader with nothing to show.
+        val notModifiedWithoutBody =
+            first is ApiResult.Success &&
+                first.value == NoteFetch.NotModified &&
+                (cached == null || dao.touch(noteId, clock()) == 0)
+        val result = if (notModifiedWithoutBody) api.noteIfChanged(slug, noteId, null) else first
+        return when (result) {
             is ApiResult.Success -> {
                 when (val fetch = result.value) {
                     is NoteFetch.Fresh -> dao.upsert(fetch.toEntity(slug, clock()))
-                    NoteFetch.NotModified -> dao.touch(noteId, clock())
+                    NoteFetch.NotModified -> if (notModifiedWithoutBody) return NO_CACHED_BODY
                 }
                 null
             }
@@ -98,5 +106,6 @@ class NoteRepository(
 
     private companion object {
         val LINKS = ListSerializer(NoteLinkDto.serializer())
+        val NO_CACHED_BODY = ApiResult.Failure.Server(304, "Not modified, but no cached body")
     }
 }

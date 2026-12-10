@@ -87,12 +87,16 @@ class FakeBrowseApi : BrowseApi {
     val sentEtags = mutableListOf<String?>()
     private var noteFetchIndex = 0
 
+    /** Runs after the request is recorded and before the response returns; lets a test change the cache mid-call. */
+    var beforeNoteReturn: suspend () -> Unit = {}
+
     override suspend fun noteIfChanged(
         slug: String,
         noteId: String,
         etag: String?,
     ): ApiResult<NoteFetch> {
         sentEtags += etag
+        beforeNoteReturn()
         return noteFetches[minOf(noteFetchIndex++, noteFetches.lastIndex)]
     }
 }
