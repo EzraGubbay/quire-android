@@ -42,6 +42,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.designsystem.component.ErrorState
+import com.ezragubbay.quire.core.designsystem.component.QuirePullToRefresh
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
@@ -49,6 +50,7 @@ import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 const val NOTE_READER_TAG = "screen-note-reader"
 const val NOTE_MARKDOWN_TAG = "note-markdown"
 const val NOTE_MATH_TAG = "note-math"
+const val NOTE_STALE_TAG = "note-saved-copy"
 
 /** Read-only note reader: the note's Markdown rendered block by block (ADR 0002). */
 @Composable
@@ -57,7 +59,7 @@ fun NoteReaderScreen(
     viewModel: NoteReaderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    NoteReaderContent(state, onBack, viewModel::retry)
+    NoteReaderContent(state, onBack, onRetry = viewModel::retry, onRefresh = viewModel::refresh)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +68,7 @@ internal fun NoteReaderContent(
     state: NoteReaderUiState,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onRefresh: () -> Unit = onRetry,
 ) {
     Scaffold(
         modifier = Modifier.testTag(NOTE_READER_TAG),
@@ -95,7 +98,23 @@ internal fun NoteReaderContent(
                     }
                 NoteReaderUiState.Error ->
                     ErrorState(message = stringResource(R.string.note_reader_error), onRetry = onRetry)
-                is NoteReaderUiState.Ready -> NoteBody(state.blocks)
+                is NoteReaderUiState.Ready ->
+                    QuirePullToRefresh(isRefreshing = state.refreshing, onRefresh = onRefresh) {
+                        Column(Modifier.fillMaxSize()) {
+                            if (state.stale) {
+                                Text(
+                                    stringResource(R.string.note_reader_saved_copy),
+                                    modifier =
+                                        Modifier
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                            .testTag(NOTE_STALE_TAG),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            NoteBody(state.blocks, Modifier.weight(1f))
+                        }
+                    }
             }
         }
     }
@@ -103,11 +122,14 @@ internal fun NoteReaderContent(
 
 /** The root content column; present only once content is on screen. Layout direction is left to platform BiDi. */
 @Composable
-private fun NoteBody(blocks: List<NoteBlock>) {
+private fun NoteBody(
+    blocks: List<NoteBlock>,
+    modifier: Modifier = Modifier,
+) {
     val markwon = rememberMarkwon()
     Column(
-        Modifier
-            .fillMaxSize()
+        modifier
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag(NOTE_MARKDOWN_TAG),

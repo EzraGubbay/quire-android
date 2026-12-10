@@ -154,6 +154,7 @@
     <string name="note_reader_title">Note</string>
     <string name="note_reader_back">Back</string>
     <string name="note_reader_error">Could not open this note.</string>
+    <string name="note_reader_saved_copy">Offline — showing the saved copy</string>
     <string name="conversation_title">Chat</string>
     <string name="conversation_back">Back</string>
     <string name="conversation_input_hint">Ask a question</string>

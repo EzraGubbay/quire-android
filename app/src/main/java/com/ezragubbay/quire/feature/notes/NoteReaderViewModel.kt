@@ -4,13 +4,19 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.ezragubbay.quire.core.data.note.NoteLink
+import com.ezragubbay.quire.core.data.note.NoteRepository
 import com.ezragubbay.quire.core.network.ApiResult
-import com.ezragubbay.quire.core.network.BrowseApi
 import com.ezragubbay.quire.navigation.NoteReaderRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -19,39 +25,77 @@ sealed interface NoteReaderUiState {
 
     data object Error : NoteReaderUiState
 
+    /**
+     * [refreshing] is a network revalidation in flight; [stale] means the last revalidation failed (not a 404), so
+     * the cached copy on screen may be out of date.
+     */
     data class Ready(
         val title: String,
         val blocks: List<NoteBlock>,
+        val links: List<NoteLink> = emptyList(),
+        val refreshing: Boolean = false,
+        val stale: Boolean = false,
     ) : NoteReaderUiState
 }
 
+/** Cache-first note reader: shows the cached body at once, revalidates in the background. */
 @HiltViewModel
 class NoteReaderViewModel
     @Inject
     constructor(
         savedState: SavedStateHandle,
-        private val api: BrowseApi,
+        private val repository: NoteRepository,
     ) : ViewModel() {
         private val route = savedState.toRoute<NoteReaderRoute>()
 
-        private val _state = MutableStateFlow<NoteReaderUiState>(NoteReaderUiState.Loading)
-        val state: StateFlow<NoteReaderUiState> = _state.asStateFlow()
+        /** Null failure = the last revalidation succeeded. */
+        private sealed interface Refresh {
+            data object Running : Refresh
 
-        init {
-            load()
+            data class Done(
+                val failure: ApiResult.Failure?,
+            ) : Refresh
         }
 
-        fun retry() = load()
+        private val refresh = MutableStateFlow<Refresh>(Refresh.Running)
 
-        private fun load() {
-            _state.value = NoteReaderUiState.Loading
-            viewModelScope.launch {
-                _state.value =
-                    when (val result = api.note(route.courseSlug, route.noteId)) {
-                        is ApiResult.Success ->
-                            NoteReaderUiState.Ready(result.value.title, mathMarkdownBlocks(result.value.markdown))
-                        is ApiResult.Failure -> NoteReaderUiState.Error
-                    }
-            }
+        val state: StateFlow<NoteReaderUiState> =
+            combine(repository.observe(route.noteId), refresh) { cached, refresh ->
+                val failure = (refresh as? Refresh.Done)?.failure
+                when {
+                    cached != null ->
+                        NoteReaderUiState.Ready(
+                            title = cached.title,
+                            blocks = mathMarkdownBlocks(cached.markdown),
+                            links = cached.links,
+                            refreshing = refresh is Refresh.Running,
+                            stale = failure != null && failure !is ApiResult.Failure.NotFound,
+                        )
+                    failure != null -> NoteReaderUiState.Error
+                    else -> NoteReaderUiState.Loading
+                }
+            }.flowOn(Dispatchers.Default)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), NoteReaderUiState.Loading)
+
+        private var refreshJob: Job? = null
+
+        init {
+            refresh()
+        }
+
+        /** Revalidates the note (pull-to-refresh, retry). Ignored while a revalidation is already running. */
+        fun refresh() {
+            if (refreshJob?.isActive == true) return
+            refresh.value = Refresh.Running
+            refreshJob =
+                viewModelScope.launch {
+                    refresh.value = Refresh.Done(repository.refresh(route.courseSlug, route.noteId))
+                }
+        }
+
+        fun retry() = refresh()
+
+        private companion object {
+            const val STOP_TIMEOUT_MS = 5_000L
         }
     }
