@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.feature.chat.threads
 
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,18 +12,22 @@ import com.ezragubbay.quire.core.data.course.showsLoading
 import com.ezragubbay.quire.core.data.course.showsOfflineBanner
 import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.core.network.ThreadDto
+import com.ezragubbay.quire.di.ApplicationScope
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -39,6 +44,11 @@ interface ThreadListSource {
     suspend fun refreshCourse(slug: String): SyncState
 
     suspend fun createThread(slug: String): ApiResult<ThreadDto>
+
+    suspend fun deleteThread(
+        slug: String,
+        threadId: String,
+    ): ApiResult<Unit>
 
     /** Course a new chat from the global tab is created in, or null when no course is known yet. */
     suspend fun defaultCourseSlug(): String?
@@ -58,6 +68,11 @@ class RepositoryThreadListSource
         override suspend fun refreshCourse(slug: String) = repository.refreshCourse(slug)
 
         override suspend fun createThread(slug: String) = repository.createThread(slug)
+
+        override suspend fun deleteThread(
+            slug: String,
+            threadId: String,
+        ) = repository.deleteThread(slug, threadId)
 
         override suspend fun defaultCourseSlug() = repository.defaultCourseSlug()
     }
@@ -110,22 +125,80 @@ sealed interface ThreadsEvent {
 
     /** The thread could not be created (offline, server error, or no course to create it in). */
     data object CreateFailed : ThreadsEvent
+
+    /** A thread was hidden by a swipe; the screen offers Undo, then reports back via commit or undo. */
+    data class Deleted(
+        val threadId: String,
+    ) : ThreadsEvent
+
+    /** The server refused or could not be reached for a committed delete; the thread is back in the list. */
+    data object DeleteFailed : ThreadsEvent
 }
 
-/** Shared behaviour of the global and per-course lists. */
+/** Threads hidden from the list: swiped away and awaiting Undo, or being deleted on the server. */
+private data class Hidden(
+    val pending: Map<String, ThreadDto> = emptyMap(),
+    val committing: Set<String> = emptySet(),
+)
+
+/**
+ * Shared behaviour of the global and per-course lists. A delete is deferred: the thread is hidden at once, and the
+ * server DELETE goes out only when the Undo window ends ([commitDelete]), on [commitScope] so that leaving the
+ * screen still completes it.
+ */
+@Suppress("TooManyFunctions") // one small entry point per list action
 abstract class ThreadListViewModel(
     protected val source: ThreadListSource,
     observe: Flow<Loaded<List<ThreadDto>>>,
+    private val commitScope: CoroutineScope,
 ) : ViewModel() {
+    private val hidden = MutableStateFlow(Hidden())
+
     val state: StateFlow<ThreadsUiState> =
-        observe
-            .map { it.toUiState() }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), ThreadsUiState.Loading)
+        combine(observe, hidden) { loaded, h ->
+            loaded.copy(data = loaded.data.filterNot { it.id in h.pending || it.id in h.committing }).toUiState()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), ThreadsUiState.Loading)
 
     private val eventChannel = Channel<ThreadsEvent>(Channel.BUFFERED)
     val events: Flow<ThreadsEvent> = eventChannel.receiveAsFlow()
 
     private var started = false
+
+    /** Hides [thread] and asks the screen to offer Undo. Nothing is sent to the server yet. */
+    fun delete(thread: ThreadDto) {
+        hidden.update { it.copy(pending = it.pending + (thread.id to thread)) }
+        eventChannel.trySend(ThreadsEvent.Deleted(thread.id))
+    }
+
+    /** Brings a hidden thread back without a server call; a no-op when it is not pending. */
+    fun undoDelete(id: String) {
+        hidden.update { it.copy(pending = it.pending - id) }
+    }
+
+    /** Sends the DELETE for a hidden thread. Safe to call more than once: only the first call does anything. */
+    fun commitDelete(id: String) {
+        var thread: ThreadDto? = null
+        hidden.update { h ->
+            thread = h.pending[id]
+            if (thread == null) h else Hidden(h.pending - id, h.committing + id)
+        }
+        val target = thread ?: return
+        commitScope.launch {
+            val result = source.deleteThread(target.courseSlug, id)
+            hidden.update { it.copy(committing = it.committing - id) }
+            if (result !is ApiResult.Success) eventChannel.trySend(ThreadsEvent.DeleteFailed)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun commitAllPending() {
+        hidden.value.pending.keys
+            .toList()
+            .forEach(::commitDelete)
+    }
+
+    /** The list is going away: threads still awaiting Undo are deleted for good. */
+    override fun onCleared() = commitAllPending()
 
     protected abstract suspend fun refreshNow()
 
@@ -168,7 +241,8 @@ class ChatsViewModel
     @Inject
     constructor(
         source: ThreadListSource,
-    ) : ThreadListViewModel(source, source.observeRecent()) {
+        @ApplicationScope commitScope: CoroutineScope,
+    ) : ThreadListViewModel(source, source.observeRecent(), commitScope) {
         override suspend fun refreshNow() {
             source.refreshRecent()
         }
@@ -183,7 +257,8 @@ class CourseThreadsViewModel
     constructor(
         savedState: SavedStateHandle,
         source: ThreadListSource,
-    ) : ThreadListViewModel(source, source.observeCourse(checkNotNull(savedState["slug"]))) {
+        @ApplicationScope commitScope: CoroutineScope,
+    ) : ThreadListViewModel(source, source.observeCourse(checkNotNull(savedState["slug"])), commitScope) {
         // Type-safe navigation puts the route's `slug` argument in the SavedStateHandle.
         private val slug: String = checkNotNull(savedState["slug"])
 
