@@ -32,6 +32,8 @@ class ContractFixturesTest {
         assertEquals("local", dto.login)
         assertEquals("1.2.0", dto.apiVersion)
         assertEquals("2026-11-01T08:00:00Z", dto.device.createdAt)
+        assertEquals(104857600L, dto.limits?.uploadPdfMaxBytes)
+        assertEquals(2097152L, dto.limits?.uploadMarkdownMaxBytes)
     }
 
     @Test

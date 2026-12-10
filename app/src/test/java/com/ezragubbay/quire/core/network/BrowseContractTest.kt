@@ -84,6 +84,17 @@ class BrowseContractTest {
     }
 
     @Test
+    fun noteDetailDecodesLinksAndBody() {
+        val dto = json.decodeFromString<NoteDetailDto>(fixture("getNote.200.json"))
+        assertEquals(3, dto.links.size)
+        assertEquals("note", dto.links[0].kind)
+        assertEquals("document", dto.links[1].kind)
+        assertNull(dto.links[2].resolvedId)
+        assertNull(dto.links[2].kind)
+        assertTrue(dto.bodyNormalized!!.contains("$$\n"))
+    }
+
+    @Test
     fun clientHitsBrowseEndpoints() {
         listOf(
             "listCourses.200.json" to "/api/mobile/v1/courses",
