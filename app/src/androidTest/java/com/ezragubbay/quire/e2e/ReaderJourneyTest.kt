@@ -448,6 +448,7 @@ class ReaderJourneyTest {
     /** Opens the course's Files tab and taps the lecture deck row to drive the open-file flow. */
     private fun openLectureFile() {
         openFilesTab()
+        awaitTag("file-row-$LECTURE_FILE_ID") // the empty state shares the file-list tag
         composeRule.onNodeWithTag("file-row-$LECTURE_FILE_ID").performClick()
     }
 
@@ -455,6 +456,7 @@ class ReaderJourneyTest {
     private fun reopenLectureFile() {
         composeRule.onNodeWithTag("tab-files").performClick()
         awaitTag("file-list")
+        awaitTag("file-row-$LECTURE_FILE_ID")
         composeRule.onNodeWithTag("file-row-$LECTURE_FILE_ID").performClick()
     }
 

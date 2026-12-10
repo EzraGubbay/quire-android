@@ -214,6 +214,9 @@ class SyncJourneyTest {
         // Before any sync, the newly-added server file is absent.
         composeRule.onNodeWithTag("file-row-$NEW_FILE_ID").assertDoesNotExist()
 
+        // The initial open must have consumed its routes before they are swapped, or the test could pass vacuously.
+        server.awaitServed("courses/signals-and-systems/files")
+
         // The server now has an extra file; the periodic sync worker refetches it into Room.
         enqueueSyncBundle()
         runPeriodicSync()

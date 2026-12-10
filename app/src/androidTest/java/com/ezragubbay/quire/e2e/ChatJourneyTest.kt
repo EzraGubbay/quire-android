@@ -542,6 +542,7 @@ class ChatJourneyTest {
         openSignalsCourse()
         composeRule.onNodeWithTag("tab-files").performClick()
         awaitTag("file-list")
+        awaitTag("file-row-$LECTURE_FILE_ID") // the empty state shares the file-list tag
         composeRule.onNodeWithTag("file-row-$LECTURE_FILE_ID").performClick()
     }
 
