@@ -12,6 +12,8 @@ data class PinFile(
 data class HeldDownload(
     val fileId: String,
     val failed: Boolean = false,
+    /** Bytes on disk; freed when the file is replaced. */
+    val bytes: Long = 0,
 )
 
 /**
@@ -27,12 +29,16 @@ data class PinnedDiff(
     val toDownload: List<PinFile> get() = added + changed + missing
 }
 
-/** Pure: compares a course's files before and after a refresh against what is already downloaded. */
+/**
+ * Pure: compares a course's files before and after a refresh against what is already downloaded.
+ * A file in `stale` (its replacement was blocked earlier) counts as changed while a download is held for it.
+ */
 object PinnedCourseDiff {
     fun compute(
         before: List<PinFile>,
         after: List<PinFile>,
         held: List<HeldDownload>,
+        stale: Set<String> = emptySet(),
     ): PinnedDiff {
         val previous = before.filter { it.hasPdf }.associateBy { it.fileId }
         val heldById = held.associateBy { it.fileId }
@@ -44,6 +50,7 @@ object PinnedCourseDiff {
             val download = heldById[file.fileId]
             val usable = download != null && !download.failed
             when {
+                file.fileId in stale && download != null -> changed += file
                 prior == null -> if (!usable) added += file
                 prior.updatedAt != file.updatedAt && download != null -> changed += file
                 !usable -> missing += file

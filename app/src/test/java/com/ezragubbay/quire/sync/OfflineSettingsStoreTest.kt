@@ -88,6 +88,36 @@ class OfflineSettingsStoreTest {
     }
 
     @Test
+    fun staleFiles_roundTripPerCourse_andRemovePinClearsThem() {
+        run {
+            store.setStaleFiles("a", setOf("1", "2"))
+            store.setStaleFiles("b", setOf("9"))
+            assertEquals(setOf("1", "2"), store.staleFiles("a"))
+
+            store.setStaleFiles("a", setOf("2"))
+            assertEquals(setOf("2"), store.staleFiles("a"))
+            assertEquals(setOf("9"), store.staleFiles("b"))
+
+            store.removePin("a")
+            assertEquals(emptySet<String>(), store.staleFiles("a"))
+            assertEquals(setOf("9"), store.staleFiles("b"))
+
+            store.clearPins()
+            assertEquals(emptySet<String>(), store.staleFiles("b"))
+        }
+    }
+
+    @Test
+    fun pinPermissionAsked_defaultsFalse_andSurvivesClearPins() {
+        run {
+            assertEquals(false, store.pinPermissionAsked())
+            store.markPinPermissionAsked()
+            store.clearPins()
+            assertEquals(true, store.pinPermissionAsked())
+        }
+    }
+
+    @Test
     fun clearPins_dropsPinsPausesAndBatches_butKeepsCapAndNotify() =
         run {
             store.addPin("a")

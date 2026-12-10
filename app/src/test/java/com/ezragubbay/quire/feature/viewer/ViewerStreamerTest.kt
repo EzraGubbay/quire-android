@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.feature.viewer
 
+import com.ezragubbay.quire.core.network.ContentApi
 import com.ezragubbay.quire.core.network.FakeServerConfig
 import com.ezragubbay.quire.core.network.FakeTokenProvider
 import com.ezragubbay.quire.core.network.NetworkOptions
@@ -10,10 +11,16 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import okhttp3.Headers
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -25,8 +32,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import retrofit2.Response
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class ViewerStreamerTest {
@@ -279,7 +288,7 @@ class ViewerStreamerTest {
             val first = open()
             server.takeRequest()
             assertEquals("f1-My_Deck.pptx", first.name)
-            assertTrue(File(first.path + ".etag").exists())
+            assertTrue(cache.etagFile(first).exists())
 
             server.enqueue(MockResponse().setResponseCode(304))
             val second = open()
@@ -295,7 +304,12 @@ class ViewerStreamerTest {
             prime(s)
             server.enqueue(pdf(v2, "\"v2\"").setHeadersDelay(10, TimeUnit.SECONDS))
 
-            val job = async(start = CoroutineStart.UNDISPATCHED) { s.openPdf() }
+            var resumed = false
+            val job =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    s.openPdf()
+                    resumed = true
+                }
             server.takeRequest(5, TimeUnit.SECONDS)
             delay(100)
             job.cancel()
@@ -306,8 +320,74 @@ class ViewerStreamerTest {
             } catch (_: CancellationException) {
                 // expected
             }
+            assertFalse("openPdf() returned instead of propagating the cancellation", resumed)
             assertArrayEquals(v1, cached().readBytes())
             assertEquals("\"v1\"", cache.readEtag(cached()))
             assertTrue(noPartFiles())
+        }
+
+    @Test fun hit_responseArrivingAsTimeoutFires_isClosed_andKeepsCopy() =
+        runBlocking {
+            var closed = false
+            val source =
+                object : ForwardingSource(Buffer().write(v2)) {
+                    override fun close() {
+                        closed = true
+                        super.close()
+                    }
+                }
+            val body = source.buffer().asResponseBody("application/pdf".toMediaType(), v2.size.toLong())
+            val api =
+                object : ContentApi {
+                    override suspend fun content(
+                        courseSlug: String,
+                        fileId: String,
+                        format: String,
+                        range: String?,
+                        ifRange: String?,
+                    ): Response<ResponseBody> = error("unused")
+
+                    override suspend fun contentIfNoneMatch(
+                        courseSlug: String,
+                        fileId: String,
+                        format: String,
+                        ifNoneMatch: String?,
+                    ): Response<ResponseBody> {
+                        // Blocks without suspending so the timeout fires first, then yields a late response.
+                        CountDownLatch(1).await(300, TimeUnit.MILLISECONDS)
+                        return Response.success(body, Headers.headersOf("ETag", "\"v2\""))
+                    }
+                }
+            val file = cached().also { it.parentFile!!.mkdirs() }
+            file.writeBytes(v1)
+            cache.writeEtag(file, "\"v1\"")
+
+            val out = ViewerStreamer(api, cache, revalidateTimeoutMillis = 50).openPdf()
+
+            // Whether the late 200 is dropped (copy kept) or kept (copy replaced) depends on how the timeout races
+            // the block's return; either way the body must be closed and bytes and validator must stay paired.
+            assertTrue("late response body must be closed", closed)
+            val bytes = out.readBytes()
+            if (bytes.contentEquals(v1)) {
+                assertEquals("\"v1\"", cache.readEtag(out))
+            } else {
+                assertArrayEquals(v2, bytes)
+                assertEquals("\"v2\"", cache.readEtag(out))
+            }
+        }
+
+    @Test fun weakEtag_isStoredVerbatim_andSentBackOnRevalidation() =
+        runBlocking {
+            val s = streamer()
+            server.enqueue(pdf(v1, "W/\"w1\""))
+            val out = s.openPdf()
+            server.takeRequest()
+            assertEquals("W/\"w1\"", cache.readEtag(out))
+
+            server.enqueue(MockResponse().setResponseCode(304))
+            val again = s.openPdf()
+
+            assertEquals("W/\"w1\"", server.takeRequest().getHeader("If-None-Match"))
+            assertArrayEquals(v1, again.readBytes())
         }
 }

@@ -21,7 +21,7 @@ interface SessionTestEntryPoint {
 /**
  * Puts the persisted session into a known state before the activity launches: [signedIn] seeds a paired
  * session at [serverUrl], otherwise the install is fresh. Must run after `HiltAndroidRule` (it uses the Hilt graph) and before
- * the compose/activity rule. The DataStore file outlives a test, so every test seeds explicitly.
+ * the compose/activity rule. Each test seeds its own state.
  */
 class SessionSeedRule(
     private val signedIn: Boolean,

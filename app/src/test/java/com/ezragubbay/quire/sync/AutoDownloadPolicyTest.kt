@@ -48,6 +48,17 @@ class AutoDownloadPolicyTest {
     }
 
     @Test
+    fun replacementThatOnlyFitsThanksToItsCredit_isAllowed() {
+        val candidate = listOf(file("a", 60))
+        assertTrue(AutoDownloadPolicy.plan(candidate, usedBytes = 80, capBytes = 100).paused)
+
+        val plan = AutoDownloadPolicy.plan(candidate, usedBytes = 80, capBytes = 100, credit = mapOf("a" to 50L))
+
+        assertEquals(listOf("a"), ids(plan.allowed))
+        assertFalse(plan.paused)
+    }
+
+    @Test
     fun noCandidates_isNotPaused_evenWhenOverCap() {
         val plan = AutoDownloadPolicy.plan(emptyList(), usedBytes = 500, capBytes = 100)
         assertFalse(plan.paused)

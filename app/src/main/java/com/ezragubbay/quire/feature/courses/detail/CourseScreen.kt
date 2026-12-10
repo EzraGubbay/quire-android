@@ -66,6 +66,7 @@ import com.ezragubbay.quire.core.upload.UploadTab
 import com.ezragubbay.quire.feature.courses.files.FileSort
 import com.ezragubbay.quire.feature.courses.files.FilesTab
 import com.ezragubbay.quire.feature.downloads.UnpinDialog
+import com.ezragubbay.quire.feature.downloads.rememberPinWithNotificationPrompt
 import com.ezragubbay.quire.feature.upload.UploadMessage
 import com.ezragubbay.quire.feature.upload.UploadTabFrame
 import com.ezragubbay.quire.feature.upload.rejectionRes
@@ -433,6 +434,7 @@ private fun PinRow(
     onUnpin: (removeFiles: Boolean) -> Unit,
 ) {
     var confirmUnpin by rememberSaveable { mutableStateOf(false) }
+    val pin = rememberPinWithNotificationPrompt(onPin)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = QuireTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -440,7 +442,7 @@ private fun PinRow(
     ) {
         FilterChip(
             selected = pinned,
-            onClick = { if (pinned) confirmUnpin = true else onPin() },
+            onClick = { if (pinned) confirmUnpin = true else pin() },
             label = { Text(stringResource(R.string.pin_available_offline)) },
             modifier = Modifier.testTag("action-pin-course"),
         )

@@ -59,14 +59,20 @@ class SyncRunner(
 ) {
     suspend fun run(): SyncOutcome =
         if (isSignedIn()) {
-            classify(source.refreshCourses()) ?: syncCourses().also { if (it == SyncOutcome.Success) stamp() }
+            val listState = source.refreshCourses()
+            classify(listState) ?: syncCourses(listSynced = listState == SyncState.Synced).also {
+                if (it == SyncOutcome.Success) stamp()
+            }
         } else {
             SyncOutcome.Skipped
         }
 
-    private suspend fun syncCourses(): SyncOutcome {
+    private suspend fun syncCourses(listSynced: Boolean): SyncOutcome {
         var failed = 0
-        for (slug in source.courseSlugs()) {
+        val slugs = source.courseSlugs()
+        // Only a list that really refreshed can prove a pinned course is gone (NotFound also classifies as fine).
+        if (listSynced) forgetMissing(slugs)
+        for (slug in slugs) {
             val before = pinned.snapshot(slug)
             val state = source.refreshCourse(slug)
             if (before != null && state == SyncState.Synced) autoDownload(slug, before)
@@ -90,6 +96,17 @@ class SyncRunner(
             throw e
         } catch (_: Exception) {
             // Best effort: the next sync diffs again (undownloaded files count as missing).
+        }
+    }
+
+    /** Pinned courses the server no longer lists lose their pin and downloads. Never fails a sync. */
+    private suspend fun forgetMissing(present: List<String>) {
+        try {
+            pinned.forgetMissing(present)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best effort: the next sync prunes again.
         }
     }
 

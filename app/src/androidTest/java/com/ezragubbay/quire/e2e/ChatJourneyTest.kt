@@ -16,6 +16,8 @@ import com.ezragubbay.quire.MainActivity
 import com.ezragubbay.quire.testing.MockWebServerRule
 import com.ezragubbay.quire.testing.SessionSeedRule
 import com.ezragubbay.quire.testing.Smoke
+import com.ezragubbay.quire.testing.serveCourseBundle
+import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import okhttp3.mockwebserver.RecordedRequest
@@ -132,9 +134,6 @@ class ChatJourneyTest {
         server.enqueueFixture(CHAT_THREADS_COURSE) // GET /courses/{course}/threads
         launch()
         openSignalsCourse()
-        // The course screen is still fetching its detail bundle (detail, sessions, files, notes) when it appears.
-        // Let the last of those requests go out first, or the threads request can be handed one of their responses.
-        server.awaitRequest("/notes")
 
         // The course screen's 'Ask' opens that course's threads.
         composeRule.onNodeWithTag("action-ask").performClick()
@@ -485,20 +484,17 @@ class ChatJourneyTest {
 
     // --- Helpers --------------------------------------------------------------------------------
 
-    /** Enqueues the launch course list (`GET /courses`), fetched when the signed-in app starts. */
+    /** Serves the course list by path (`GET /courses`), fetched when the signed-in app starts and on return. */
     private fun enqueueCourses() {
-        server.enqueueFixture("courses-list.json")
+        server.serveCourses()
     }
 
     /**
-     * Enqueues a course's detail bundle in the order the course screen fetches it:
-     * `GET /courses/{course}` then `.../sessions`, `.../files`, `.../notes`.
+     * Serves a course's detail bundle by path (`GET /courses/{course}`, `.../sessions`, `.../files`, `.../notes`),
+     * so it does not matter in which order the course screen asks.
      */
     private fun enqueueCourseDetail() {
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture("course-files.json")
-        server.enqueueFixture("course-notes.json")
+        server.serveCourseBundle()
     }
 
     /**
@@ -546,9 +542,6 @@ class ChatJourneyTest {
         openSignalsCourse()
         composeRule.onNodeWithTag("tab-files").performClick()
         awaitTag("file-list")
-        // The file rows appear once the files response is stored, one step before the bundle's last fetch (notes)
-        // goes out. Let it go first, so the content request cannot be handed the notes response.
-        server.awaitRequest("/notes")
         composeRule.onNodeWithTag("file-row-$LECTURE_FILE_ID").performClick()
     }
 

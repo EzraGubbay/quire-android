@@ -52,7 +52,10 @@ class ViewerCache(
         return File(root, name)
     }
 
-    /** The sidecar holding the `ETag` validator of [target], next to it so the two live and die together. */
+    /**
+     * The sidecar holding the `ETag` validator of [target], next to it so the two live and die together. Its suffix
+     * contains `~`, which [safe] never emits, so no cached file name can be mistaken for a sidecar.
+     */
     fun etagFile(target: File) = File(target.path + ETAG_SUFFIX)
 
     /** The stored `ETag` of [target] (quotes kept verbatim), or null when there is no usable validator. */
@@ -99,7 +102,7 @@ class ViewerCache(
     private fun safe(name: String) = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
     private companion object {
-        const val ETAG_SUFFIX = ".etag"
+        const val ETAG_SUFFIX = "~etag"
         const val PART_SUFFIX = ".part"
     }
 }
