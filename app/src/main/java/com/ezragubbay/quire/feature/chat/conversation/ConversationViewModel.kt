@@ -8,21 +8,23 @@ import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.core.network.ChatEvent
 import com.ezragubbay.quire.core.network.ChatMessageDto
 import com.ezragubbay.quire.core.network.CitationDto
+import com.ezragubbay.quire.core.network.DeviceConnectivity
 import com.ezragubbay.quire.core.network.ErrorCode
 import com.ezragubbay.quire.core.network.QuireClient
+import com.ezragubbay.quire.core.network.reachability
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -129,11 +131,11 @@ interface ConversationSource {
         threadId: String,
     ): Flow<ChatEvent>
 
-    /** Whether the server is reachable, re-checked periodically; `false` puts the screen in its offline state. */
-    fun observeReachable(
-        slug: String,
-        threadId: String,
-    ): Flow<Boolean>
+    /**
+     * Whether the server is reachable; `false` puts the screen in its offline state. Probes only on a device
+     * connectivity change or when [failures] signals a failed request, with backoff while unreachable.
+     */
+    fun observeReachable(failures: Flow<Unit>): Flow<Boolean>
 }
 
 class RepositoryConversationSource
@@ -141,6 +143,7 @@ class RepositoryConversationSource
     constructor(
         private val repository: ChatRepository,
         private val quire: QuireClient,
+        private val connectivity: DeviceConnectivity,
     ) : ConversationSource {
         override fun observeMessages(
             slug: String,
@@ -159,24 +162,9 @@ class RepositoryConversationSource
             threadId: String,
         ) = repository.retryLastQuestion(slug, threadId)
 
-        override fun observeReachable(
-            slug: String,
-            threadId: String,
-        ): Flow<Boolean> =
-            flow {
-                while (true) {
-                    // Reachability only: ping the lightweight `me` endpoint rather than re-fetching the
-                    // whole thread each tick. Re-fetching also raced the conversation's own queued
-                    // responses on-device (FIFO MockWebServer), stealing the stream fixture.
-                    val result = quire.me()
-                    emit(result !is ApiResult.Failure.Network)
-                    delay(REACHABILITY_INTERVAL_MS)
-                }
-            }
-
-        private companion object {
-            const val REACHABILITY_INTERVAL_MS = 3_000L
-        }
+        // Reachability only: ping the lightweight `me` endpoint. A 401/5xx still means the server answered.
+        override fun observeReachable(failures: Flow<Unit>): Flow<Boolean> =
+            reachability(connectivity.online, failures, ping = { quire.me() !is ApiResult.Failure.Network })
     }
 
 @Module
@@ -209,12 +197,20 @@ class ConversationViewModel
          */
         private var pending: PendingAsk? = null
 
+        /** Network failures seen by this screen; each one makes the reachability probe run now. */
+        private val failureSignals = Channel<Unit>(Channel.CONFLATED)
+
         init {
             loadHistory()
-            viewModelScope.launch {
-                source.observeReachable(slug, threadId).distinctUntilChanged().collect { reachable ->
-                    _state.update { it.copy(offline = !reachable) }
-                }
+        }
+
+        /**
+         * Keeps [ConversationUiState.offline] in step with reachability. Call from the screen while it is STARTED:
+         * cancelling stops all probing.
+         */
+        suspend fun trackReachability() {
+            source.observeReachable(failureSignals.receiveAsFlow()).distinctUntilChanged().collect { reachable ->
+                _state.update { it.copy(offline = !reachable) }
             }
         }
 
@@ -235,6 +231,7 @@ class ConversationViewModel
                             is ApiResult.Failure -> it.copy(historyLoaded = true, historyFailed = true)
                         }
                     }
+                    if (result is ApiResult.Failure.Network) failureSignals.trySend(Unit)
                 }
             }
         }
@@ -321,10 +318,12 @@ class ConversationViewModel
                         val message = event.message
                         it.copy(live = it.live.settle(message.content, message.citations), streaming = false)
                     }
-                is ChatEvent.Error ->
+                is ChatEvent.Error -> {
+                    if (event.kind == ChatEvent.KIND_NETWORK) failureSignals.trySend(Unit)
                     _state.update {
                         it.copy(streaming = false, error = event.toFailure(), errorRetryable = event.retryable)
                     }
+                }
             }
         }
 
