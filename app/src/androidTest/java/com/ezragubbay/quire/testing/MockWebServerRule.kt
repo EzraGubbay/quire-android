@@ -20,8 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Responses come from two places. Requests whose method and path match a route ([serveFixture],
  * [serveResponse]) are answered by that route, however often and in whatever order they arrive. Every other request
  * takes the head of the response queue (the `enqueue*` helpers); if the queue is empty it is answered 500 at once and
- * the test fails at teardown naming it, so tests must enqueue before they trigger the request. Use routes for requests whose arrival order the app decides (course list and bundle,
- * the session check) and the queue for what needs sequence (content 200/304/404, chat, upload, pairing).
+ * the test fails at teardown naming it, so tests must enqueue before they trigger the request. Use routes for
+ * requests whose arrival order the app decides (course list and bundle, the session check) and the queue for what
+ * needs sequence (content 200/304/404, chat, upload).
  */
 class MockWebServerRule(
     private val fixtureDir: String = "fixtures",
@@ -54,7 +55,14 @@ class MockWebServerRule(
 
     override fun after() {
         val strays = unmatched.toList()
-        server.shutdown()
+        try {
+            server.shutdown()
+        } finally {
+            failOnStrays(strays)
+        }
+    }
+
+    private fun failOnStrays(strays: List<String>) {
         if (failOnUnmatched && strays.isNotEmpty()) {
             throw AssertionError(
                 "MockWebServerRule: ${strays.size} request(s) had no route and no queued response (answered 500): " +
@@ -248,7 +256,10 @@ class MockWebServerRule(
         val served = AtomicInteger()
     }
 
-    /** A [QueueDispatcher] that answers routed requests first, so queue-only callers behave exactly as before. */
+    /**
+     * A [QueueDispatcher] that answers routed requests first, then the queue head; with both empty the request is
+     * answered 500 at once and recorded as a stray.
+     */
     private inner class RoutingDispatcher : QueueDispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val path = request.requestUrl?.encodedPath.orEmpty()
@@ -256,7 +267,9 @@ class MockWebServerRule(
                 routes.entries
                     .filter { (key, _) ->
                         (key.method == null || key.method == request.method) && path.endsWith("/" + key.path)
-                    }.maxByOrNull { it.key.path.length }
+                    }
+                    // Longest path wins; on a tie an exact-method route beats a method-agnostic (null) one.
+                    .maxWithOrNull(compareBy({ it.key.path.length }, { it.key.method != null }))
                     ?.value
             return if (route == null) {
                 responseQueue.poll() ?: unmatchedResponse(request)

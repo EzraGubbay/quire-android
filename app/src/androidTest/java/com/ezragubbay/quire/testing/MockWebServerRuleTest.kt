@@ -9,6 +9,7 @@ import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.Description
+import org.junit.runners.model.MultipleFailureException
 import org.junit.runners.model.Statement
 import java.net.HttpURLConnection
 
@@ -77,6 +78,17 @@ class MockWebServerRuleTest {
     }
 
     @Test
+    fun exactMethodRoute_beatsAMethodAgnosticOne_inEitherRegistrationOrder() {
+        server.serveFixture("ping", "harness-ping.json", code = 201, method = "GET")
+        server.serveFixture("ping", "harness-ping.json", code = 202, method = null)
+        assertEquals(201, get("/ping").first)
+
+        server.serveFixture("pong", "harness-ping.json", code = 202, method = null)
+        server.serveFixture("pong", "harness-ping.json", code = 201, method = "GET")
+        assertEquals(201, get("/pong").first)
+    }
+
+    @Test
     fun methodFilter_fallsThroughToTheQueue() {
         server.serveFixture("ping", "harness-ping.json", method = "POST")
         server.enqueueFixture("harness-ping.json", code = 202)
@@ -123,6 +135,19 @@ class MockWebServerRuleTest {
 
         assertNull(failure)
         assertEquals(500, code)
+    }
+
+    @Test
+    fun bodyFailure_andStrays_areBothReported() {
+        val failure =
+            isolated { rule ->
+                get(rule, "/nope")
+                error("body failed")
+            }
+
+        val all = (failure as MultipleFailureException).failures
+        assertTrue(all.any { it is IllegalStateException && it.message == "body failed" })
+        assertTrue(all.any { it is AssertionError && it.message!!.contains("GET /nope") })
     }
 
     /** Runs [body] against a standalone rule and returns what its teardown threw, so that failure can be asserted. */
