@@ -93,4 +93,14 @@ class ShareIntentParserTest {
         assertNull(ShareIntentParser.parse(view, own))
         assertNull(ShareIntentParser.parse(null, own))
     }
+
+    @Test
+    fun ownAuthorityWithAUserIdPrefixIsDropped() {
+        val mine = Uri.parse("content://0@$own.fileprovider/x.pdf")
+        val theirs = content("a.pdf")
+
+        val result = ShareIntentParser.parse(sendMultiple("application/pdf", listOf(mine, theirs)), own)
+
+        assertEquals(listOf(theirs), result?.uris)
+    }
 }

@@ -3,6 +3,7 @@ package com.ezragubbay.quire.feature.upload.share
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -78,7 +79,7 @@ fun ShareSheetContent(
 }
 
 @Composable
-private fun Picking(
+private fun ColumnScope.Picking(
     state: ShareUiState.Picking,
     onChoose: (String) -> Unit,
     onCancel: () -> Unit,
@@ -90,7 +91,7 @@ private fun Picking(
     )
     when {
         state.courses.isNotEmpty() ->
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 state.courses.forEach { CourseRow(it, onChoose) }
             }
         state.loading ->

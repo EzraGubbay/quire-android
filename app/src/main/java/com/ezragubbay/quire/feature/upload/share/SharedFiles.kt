@@ -67,5 +67,10 @@ object ShareIntentParser {
     private fun isOwn(
         uri: Uri,
         ownPackage: String,
-    ): Boolean = uri.authority.orEmpty().startsWith(ownPackage)
+    ): Boolean =
+        // `content://0@<pkg>.fileprovider/...` names the same provider as a user id prefix; compare the host part.
+        uri.authority
+            .orEmpty()
+            .substringAfterLast('@')
+            .startsWith(ownPackage)
 }
