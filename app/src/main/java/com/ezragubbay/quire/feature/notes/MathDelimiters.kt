@@ -13,7 +13,7 @@ fun mathMarkdownBlocks(markdown: String): List<NoteBlock> =
     }
 
 /** Fenced code (an unclosed fence runs to the end, as in CommonMark) and inline code spans: never rewritten. */
-private val CODE = Regex("```[\\s\\S]*?(?:```|\\z)|`[^`\\n]*`")
+internal val CODE = Regex("```[\\s\\S]*?(?:```|\\z)|`[^`\\n]*`")
 
 // `(?<!\\)`: a TeX line break `\\` followed by `[2pt]` or `(` is not a delimiter.
 private val DISPLAY_BACKSLASH = Regex("""(?<!\\)\\\[([\s\S]*?)(?<!\\)\\]""")
@@ -127,7 +127,7 @@ private fun inlineClose(
 }
 
 /** Applies [transform] to the runs of [markdown] outside code, leaving code fences and spans untouched. */
-private fun outsideCode(
+internal fun outsideCode(
     markdown: String,
     transform: (String) -> String,
 ): String {

@@ -66,7 +66,7 @@ class NoteReaderViewModel
                     cached != null ->
                         NoteReaderUiState.Ready(
                             title = cached.title,
-                            blocks = mathMarkdownBlocks(cached.markdown),
+                            blocks = mathMarkdownBlocks(linkWikiTargets(cached.markdown, cached.links)),
                             links = cached.links,
                             refreshing = refresh is Refresh.Running,
                             stale = failure != null && failure !is ApiResult.Failure.NotFound,

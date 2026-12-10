@@ -26,6 +26,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -41,9 +42,13 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ezragubbay.quire.R
+import com.ezragubbay.quire.core.data.note.NoteLink
 import com.ezragubbay.quire.core.designsystem.component.ErrorState
 import com.ezragubbay.quire.core.designsystem.component.QuirePullToRefresh
+import io.noties.markwon.AbstractMarkwonPlugin
+import io.noties.markwon.LinkResolverDef
 import io.noties.markwon.Markwon
+import io.noties.markwon.MarkwonConfiguration
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 
@@ -56,10 +61,19 @@ const val NOTE_STALE_TAG = "note-saved-copy"
 @Composable
 fun NoteReaderScreen(
     onBack: () -> Unit,
+    onOpenNote: (String) -> Unit,
+    onOpenFile: (String, Int?) -> Unit,
     viewModel: NoteReaderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    NoteReaderContent(state, onBack, onRetry = viewModel::retry, onRefresh = viewModel::refresh)
+    NoteReaderContent(
+        state,
+        onBack,
+        onRetry = viewModel::retry,
+        onRefresh = viewModel::refresh,
+        onOpenNote = onOpenNote,
+        onOpenFile = onOpenFile,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,6 +83,8 @@ internal fun NoteReaderContent(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRefresh: () -> Unit = onRetry,
+    onOpenNote: (String) -> Unit = {},
+    onOpenFile: (String, Int?) -> Unit = { _, _ -> },
 ) {
     Scaffold(
         modifier = Modifier.testTag(NOTE_READER_TAG),
@@ -112,7 +128,7 @@ internal fun NoteReaderContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            NoteBody(state.blocks, Modifier.weight(1f))
+                            NoteBody(state.blocks, state.links, onOpenNote, onOpenFile, Modifier.weight(1f))
                         }
                     }
             }
@@ -124,9 +140,20 @@ internal fun NoteReaderContent(
 @Composable
 private fun NoteBody(
     blocks: List<NoteBlock>,
+    links: List<NoteLink>,
+    onOpenNote: (String) -> Unit,
+    onOpenFile: (String, Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val markwon = rememberMarkwon()
+    val markwon =
+        rememberMarkwon { url ->
+            when (val destination = wikiDestination(url, links)) {
+                is WikiDestination.Note -> onOpenNote(destination.id)
+                is WikiDestination.File -> onOpenFile(destination.id, destination.page)
+                null -> return@rememberMarkwon false
+            }
+            true
+        }
     Column(
         modifier
             .fillMaxWidth()
@@ -191,31 +218,48 @@ internal fun BlockView(
 
 /** Markwon with JLaTeXMath (block + inline) coloured by the theme's `onSurface`; rebuilt on theme or density change. */
 @Composable
-internal fun rememberMarkwon(): Markwon {
+internal fun rememberMarkwon(onLink: ((String) -> Boolean)? = null): Markwon {
     val context = LocalContext.current
+    val currentOnLink = onLink?.let { rememberUpdatedState(it) }
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     val textPx =
         with(LocalDensity.current) {
             MaterialTheme.typography.bodyLarge.fontSize
                 .toPx()
         }
-    return remember(context, color, textPx) { buildMarkwon(context, color, textPx) }
+    return remember(context, color, textPx, currentOnLink != null) {
+        buildMarkwon(context, color, textPx, currentOnLink?.let { state -> { url: String -> state.value(url) } })
+    }
 }
 
 internal fun buildMarkwon(
     context: Context,
     color: Int,
     textPx: Float,
+    onLink: ((String) -> Boolean)? = null,
 ): Markwon =
     Markwon
         .builder(context)
         .usePlugin(MarkwonInlineParserPlugin.create())
+        .apply { if (onLink != null) usePlugin(WikiLinkPlugin(onLink)) }
         .usePlugin(
             JLatexMathPlugin.create(textPx) { builder ->
                 builder.inlinesEnabled(true)
                 builder.theme().textColor(color)
             },
         ).build()
+
+/** Routes `quire-wiki:` links to [onLink]; whatever it declines, and every other link, goes to the default resolver. */
+private class WikiLinkPlugin(
+    private val onLink: (String) -> Boolean,
+) : AbstractMarkwonPlugin() {
+    override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
+        val default = LinkResolverDef()
+        builder.linkResolver { view, link ->
+            if (!(link.startsWith(WIKI_SCHEME) && onLink(link))) default.resolve(view, link)
+        }
+    }
+}
 
 @Composable
 private fun rememberReadingTypeface(): Typeface? {
