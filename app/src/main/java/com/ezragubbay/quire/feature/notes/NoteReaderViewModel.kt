@@ -7,6 +7,9 @@ import androidx.navigation.toRoute
 import com.ezragubbay.quire.core.data.note.CachedNote
 import com.ezragubbay.quire.core.data.note.NoteLink
 import com.ezragubbay.quire.core.data.note.NoteRepository
+import com.ezragubbay.quire.core.markdown.NoteBlock
+import com.ezragubbay.quire.core.markdown.mathMarkdownBlocks
+import com.ezragubbay.quire.core.markdown.noteMarkdownBlocks
 import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.navigation.NoteReaderRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
