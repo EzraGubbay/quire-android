@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.ezragubbay.quire.core.data.note.CachedNote
 import com.ezragubbay.quire.core.data.note.NoteLink
 import com.ezragubbay.quire.core.data.note.NoteRepository
 import com.ezragubbay.quire.core.network.ApiResult
@@ -66,7 +67,7 @@ class NoteReaderViewModel
                     cached != null ->
                         NoteReaderUiState.Ready(
                             title = cached.title,
-                            blocks = mathMarkdownBlocks(linkWikiTargets(cached.markdown, cached.links)),
+                            blocks = noteBlocks(cached),
                             links = cached.links,
                             refreshing = refresh is Refresh.Running,
                             stale = failure != null && failure !is ApiResult.Failure.NotFound,
@@ -78,6 +79,14 @@ class NoteReaderViewModel
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), NoteReaderUiState.Loading)
 
         private var refreshJob: Job? = null
+
+        /**
+         * Renders the server's `bodyNormalized`; falls back to the raw body through the app's own pipeline for a server
+         * older than contract 1.9.0 (remove the fallback once that is the minimum server).
+         */
+        private fun noteBlocks(cached: CachedNote): List<NoteBlock> =
+            cached.bodyNormalized?.let { noteMarkdownBlocks(linkWikiTargets(it, cached.links)) }
+                ?: mathMarkdownBlocks(linkWikiTargets(cached.markdown, cached.links))
 
         init {
             refresh()

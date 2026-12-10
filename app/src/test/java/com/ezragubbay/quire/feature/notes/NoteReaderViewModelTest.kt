@@ -11,6 +11,7 @@ import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.NoteFetch
+import com.ezragubbay.quire.core.network.NoteLinkDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -53,6 +54,24 @@ class NoteReaderViewModelTest {
 
     private fun fresh(markdown: String = "# Hello") =
         ApiResult.Success<NoteFetch>(NoteFetch.Fresh(NoteDetailDto("n1", "s", "Title", "t", markdown), "\"v1\""))
+
+    private fun freshWith(
+        markdown: String,
+        normalized: String?,
+    ) = ApiResult.Success<NoteFetch>(
+        NoteFetch.Fresh(
+            NoteDetailDto(
+                "n1",
+                "s",
+                "Title",
+                "t",
+                markdown,
+                normalized,
+                listOf(NoteLinkDto("Other", "id2", "note")),
+            ),
+            "\"v1\"",
+        ),
+    )
 
     private fun vm() =
         NoteReaderViewModel(
@@ -106,6 +125,27 @@ class NoteReaderViewModelTest {
 
             assertEquals(listOf(null, null, "\"v1\""), api.sentEtags)
             assertTrue(vm.state.value is NoteReaderUiState.Ready)
+        }
+
+    @Test
+    fun rendersTheNormalizedBodyAndKeepsWikiLinksTappable() =
+        runBlocking {
+            api.noteFetches = listOf(freshWith("RAW-SENTINEL [[Other]]", "NORMALIZED \$x\$ [[Other]]"))
+            val ready = vm().until { it is NoteReaderUiState.Ready && !it.refreshing } as NoteReaderUiState.Ready
+            val text = (ready.blocks.single() as NoteBlock.Text).markdown
+            assertTrue(text.contains("NORMALIZED \$\$x\$\$"))
+            assertFalse(text.contains("RAW-SENTINEL"))
+            assertTrue(text.contains("[Other](quire-wiki:Other)"))
+        }
+
+    @Test
+    fun nullNormalizedBodyFallsBackToTheRawPipeline() =
+        runBlocking {
+            api.noteFetches = listOf(freshWith("RAW \\(x\\) [[Other]]", null))
+            val ready = vm().until { it is NoteReaderUiState.Ready && !it.refreshing } as NoteReaderUiState.Ready
+            val text = (ready.blocks.single() as NoteBlock.Text).markdown
+            assertTrue(text.contains("RAW \$\$x\$\$"))
+            assertTrue(text.contains("[Other](quire-wiki:Other)"))
         }
 
     private companion object {
