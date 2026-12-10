@@ -216,6 +216,22 @@ class ThreadListViewModelsTest {
         }
 
     @Test
+    fun aSecondSwipeOnAPendingDelete_isIgnored() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            val state = latest(vm)
+            val events = mutableListOf<ThreadsEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.events.collect { events += it } }
+            source.recent.emit(Loaded(listOf(thread("a"), thread("b")), SyncState.Synced))
+
+            vm.delete(thread("a"))
+            vm.delete(thread("a"))
+
+            assertEquals(listOf<ThreadsEvent>(ThreadsEvent.Deleted("a")), events)
+            assertEquals(listOf("b"), (state() as ThreadsUiState.Content).threads.map { it.id })
+        }
+
+    @Test
     fun undoRestoresIt_withoutCallingTheServer() =
         runTest {
             val vm = ChatsViewModel(source, commitScope())

@@ -164,10 +164,22 @@ abstract class ThreadListViewModel(
 
     private var started = false
 
-    /** Hides [thread] and asks the screen to offer Undo. Nothing is sent to the server yet. */
+    /**
+     * Hides [thread] and asks the screen to offer Undo. Nothing is sent to the server yet. A second swipe on a
+     * thread that is already pending (or being deleted) is ignored, so it neither re-offers Undo nor resets state.
+     */
     fun delete(thread: ThreadDto) {
-        hidden.update { it.copy(pending = it.pending + (thread.id to thread)) }
-        eventChannel.trySend(ThreadsEvent.Deleted(thread.id))
+        var added = false
+        hidden.update { h ->
+            added = false
+            if (thread.id in h.pending || thread.id in h.committing) {
+                h
+            } else {
+                added = true
+                h.copy(pending = h.pending + (thread.id to thread))
+            }
+        }
+        if (added) eventChannel.trySend(ThreadsEvent.Deleted(thread.id))
     }
 
     /** Brings a hidden thread back without a server call; a no-op when it is not pending. */
