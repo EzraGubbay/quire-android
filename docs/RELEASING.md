@@ -15,7 +15,7 @@ environment variables (CI) or from an untracked `keystore.properties` at the rep
 
 `QUIRE_KEYSTORE_FILE`, `QUIRE_KEYSTORE_PASSWORD`, `QUIRE_KEY_ALIAS`, `QUIRE_KEY_PASSWORD`
 
-Per key the environment wins. If any is missing, `assembleRelease` fails immediately naming the missing keys; debug builds
+Per key a non-blank environment variable wins (a set-but-empty one is ignored). If any is missing, `assembleRelease` fails immediately naming the missing keys; debug builds
 and all checks are unaffected. APK Signature Schemes v1, v2 and v3 are enabled.
 
 `./gradlew verifyNoTrackedSecrets` fails if a `*.jks`, `*.keystore`, `*.p12`, `keystore.properties` or
@@ -45,6 +45,9 @@ The release workflow decodes `QUIRE_KEYSTORE_BASE64` to a temp file and exports 
 ### Local signed build (optional)
 
 Create `keystore.properties` (git-ignored) with the four `QUIRE_*` keys above, then run `./gradlew assembleRelease`.
+
+Give `QUIRE_KEYSTORE_FILE` as an absolute path. A relative path is resolved against `app/` (Gradle `file()` in
+`app/build.gradle.kts`), not the repo root. CI passes an absolute path already.
 
 ## Verify a published release (Obtainium)
 
