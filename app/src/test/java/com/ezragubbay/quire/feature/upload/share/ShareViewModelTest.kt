@@ -1,6 +1,9 @@
 package com.ezragubbay.quire.feature.upload.share
 
 import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.ezragubbay.quire.core.data.course.Course
 import com.ezragubbay.quire.core.data.course.Loaded
 import com.ezragubbay.quire.core.data.course.SyncState
@@ -202,6 +205,58 @@ class ShareViewModelTest {
         }
 
     @Test
+    fun dismissThenViewModelCleared_beforeStagingEnds_stillCancelsWhatWasQueued() =
+        runTest {
+            val store = ViewModelStore()
+            val vm = ViewModelProvider(store, factory { ShareViewModel(queue, source) })[ShareViewModel::class.java]
+            source.flow.emit(synced("a"))
+            vm.onShare(files("x.pdf"))
+            val gate = CompletableDeferred<Unit>()
+            queue.enqueueGates += gate
+            vm.choose("a")
+            vm.dismiss()
+            store.clear()
+            queue.nextResult = EnqueueResult(listOf("1"), emptyList(), emptyList())
+            gate.complete(Unit)
+            assertEquals(listOf("1"), queue.cancelled)
+        }
+
+    @Test
+    fun choose_passesAnAbandonCheck_thatFlipsOnDismiss() =
+        runTest {
+            val vm = ShareViewModel(queue, source)
+            source.flow.emit(synced("a"))
+            vm.onShare(files("x.pdf"))
+            queue.enqueueGates += CompletableDeferred<Unit>()
+            vm.choose("a")
+            val check = queue.abandonChecks.single()
+            assertTrue(!check())
+            vm.dismiss()
+            assertTrue(check())
+        }
+
+    @Test
+    fun uploadStarted_firesOnlyWhenSomethingWasQueued() =
+        runTest {
+            val vm = ShareViewModel(queue, source)
+            val started = mutableListOf<Unit>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                vm.uploadStarted.collect { started += it }
+            }
+            source.flow.emit(synced("a"))
+            vm.onShare(files("x.png"))
+            queue.nextResult =
+                EnqueueResult(emptyList(), listOf(UploadRejected("x.png", UploadRejection.UNSUPPORTED)), emptyList())
+            vm.choose("a")
+            assertTrue(started.isEmpty())
+            vm.finish()
+            vm.onShare(files("y.pdf"))
+            queue.nextResult = EnqueueResult(listOf("1"), emptyList(), emptyList())
+            vm.choose("a")
+            assertEquals(1, started.size)
+        }
+
+    @Test
     fun dismissWhilePreparing_withRejections_staysHidden() =
         runTest {
             val vm = ShareViewModel(queue, source)
@@ -258,5 +313,11 @@ class ShareViewModelTest {
             vm.onShare(files("again.pdf"))
             vm.dismiss()
             assertEquals(ShareUiState.Hidden, state())
+        }
+
+    private fun factory(create: () -> ViewModel) =
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = create() as T
         }
 }

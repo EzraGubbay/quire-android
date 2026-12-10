@@ -10,6 +10,7 @@ class FakeUploadQueue : UploadQueue {
     val items = MutableStateFlow<List<UploadItem>>(emptyList())
     var nextResult = EnqueueResult(emptyList(), emptyList(), emptyList())
     val enqueued = mutableListOf<Triple<String, UploadTab, List<Uri>>>()
+    val abandonChecks = mutableListOf<() -> Boolean>()
     val retried = mutableListOf<String>()
     val cancelled = mutableListOf<String>()
     val dismissed = mutableListOf<String>()
@@ -27,7 +28,9 @@ class FakeUploadQueue : UploadQueue {
         courseSlug: String,
         tab: UploadTab,
         uris: List<Uri>,
+        abandoned: () -> Boolean,
     ): EnqueueResult {
+        abandonChecks += abandoned
         enqueued += Triple(courseSlug, tab, uris)
         enqueueGates.removeFirstOrNull()?.await()
         return nextResult
