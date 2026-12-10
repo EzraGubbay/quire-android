@@ -235,6 +235,20 @@ class CheckReleaseScriptTest {
         assertTrue(run.out, "skip v1.0.5" !in run.out)
     }
 
+    @Test
+    fun aDifferentCertificateIsReported_evenWhenTheVersionCodeIsUnreadable() {
+        release("v1.1.0", "1.1.0", code = 3, cert = "aa")
+        release("v1.0.0", "1.0.0", code = 1, cert = "bb")
+        File(releases, "v1.0.0/assets/quire-v1.0.0.apk")
+            .writeText("id=$APP_ID\nname=1.0.0\ncode=abc\ncert=bb\n")
+
+        val run = check("v1.1.0")
+
+        assertEquals(1, run.exit)
+        assertTrue(run.err, "certificate differs" in run.err)
+        assertTrue(run.out, "skip v1.0.0 (bad versionCode)" in run.out)
+    }
+
     private companion object {
         const val TIMEOUT_SECONDS = 30L
         const val APP_ID = "com.ezragubbay.quire"

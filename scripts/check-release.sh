@@ -96,14 +96,14 @@ while IFS= read -r prev; do
     bad "could not read the APK of $prev"
     continue
   }
+  [ "$A_CERT" = "$cur_cert" ] || bad "certificate differs from $prev ($A_CERT)"
+  [ "$A_ID" = "$cur_id" ] || bad "applicationId differs from $prev ($A_ID)"
   case "$A_CODE" in
     '' | *[!0-9]*)
       echo "skip $prev (bad versionCode)"
       continue
       ;;
   esac
-  [ "$A_CERT" = "$cur_cert" ] || bad "certificate differs from $prev ($A_CERT)"
-  [ "$A_ID" = "$cur_id" ] || bad "applicationId differs from $prev ($A_ID)"
   [ "$A_CODE" -le "$max_prev" ] || max_prev="$A_CODE"
 done <<<"$tags"
 if [ "$cur_code" -gt "$max_prev" ]; then ok "versionCode $cur_code > previous max $max_prev"; else bad "versionCode $cur_code not > previous max $max_prev"; fi
