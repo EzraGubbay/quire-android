@@ -118,6 +118,16 @@
     <string name="upload_retry">Retry</string>
     <string name="upload_cancel">Cancel</string>
     <string name="upload_dismiss">Dismiss</string>
+    <plurals name="share_title">
+        <item quantity="one">Upload %d file to…</item>
+        <item quantity="other">Upload %d files to…</item>
+    </plurals>
+    <string name="share_courses_loading">Loading courses…</string>
+    <string name="share_courses_empty">No courses yet. Open Quire and pull to refresh.</string>
+    <string name="share_preparing">Preparing files…</string>
+    <string name="share_result_title">Some files were not uploaded</string>
+    <string name="share_done">Done</string>
+    <string name="share_cancel">Cancel</string>
     <string name="upload_saved_to_documents">%1$s: PDFs are saved to Documents</string>
     <string name="upload_reject_unsupported">%1$s: only PDF or Markdown files can be uploaded</string>
     <string name="upload_reject_not_pdf">%1$s is not a valid PDF</string>

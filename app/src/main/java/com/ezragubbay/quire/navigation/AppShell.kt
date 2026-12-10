@@ -46,6 +46,8 @@ import com.ezragubbay.quire.feature.downloads.DownloadsScreen
 import com.ezragubbay.quire.feature.notes.NoteReaderScreen
 import com.ezragubbay.quire.feature.search.SearchScreen
 import com.ezragubbay.quire.feature.settings.SettingsScreen
+import com.ezragubbay.quire.feature.upload.share.ShareHost
+import com.ezragubbay.quire.feature.upload.share.ShareViewModel
 import com.ezragubbay.quire.feature.viewer.pdf.PdfViewerScreen
 import com.ezragubbay.quire.push.PushTarget
 import com.ezragubbay.quire.push.PushTargetMissing
@@ -76,9 +78,12 @@ fun AppShell(
     pushTargetResolver: PushTargetResolver = PushTargetResolver.Unchecked,
     onPushTargetConsumed: (PushTarget) -> Unit = {},
     navController: NavHostController = rememberNavController(),
+    shareViewModel: ShareViewModel? = null,
 ) {
     val snackbar = remember { SnackbarHostState() }
     PushTargetEffect(pushTarget, pushTargetResolver, navController, snackbar, onPushTargetConsumed)
+    // Hosted only here (signed in), so a share that arrived while signed out waits for pairing to finish.
+    shareViewModel?.let { ShareHostEffect(it, navController) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
     // Settings, a course and search bring their own top bar; the shell chrome is hidden for them.
@@ -270,3 +275,11 @@ private fun NavHostController.navigateToTopLevel(tab: TopLevelDestination) {
         restoreState = true
     }
 }
+
+@Composable
+private fun ShareHostEffect(
+    viewModel: ShareViewModel,
+    navController: NavHostController,
+) = ShareHost(viewModel, onOpenCourse = { slug ->
+    navController.navigate(CourseRoute(slug)) { launchSingleTop = true }
+})

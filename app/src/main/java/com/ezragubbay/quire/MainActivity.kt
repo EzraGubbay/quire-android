@@ -14,6 +14,8 @@ import com.ezragubbay.quire.feature.auth.PairViewModel
 import com.ezragubbay.quire.feature.settings.SettingsViewModel
 import com.ezragubbay.quire.feature.update.UpdatePromptHost
 import com.ezragubbay.quire.feature.update.UpdateViewModel
+import com.ezragubbay.quire.feature.upload.share.ShareIntentParser
+import com.ezragubbay.quire.feature.upload.share.ShareViewModel
 import com.ezragubbay.quire.navigation.AppViewModel
 import com.ezragubbay.quire.navigation.QuireApp
 import com.ezragubbay.quire.push.PushSession
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private val appViewModel: AppViewModel by viewModels()
     private val pairViewModel: PairViewModel by viewModels()
     private val updateViewModel: UpdateViewModel by viewModels()
+    private val shareViewModel: ShareViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -52,10 +55,14 @@ class MainActivity : ComponentActivity() {
         appViewModel.validateSession()
         // A notification tap (cold start). Never replayed on a recreate, restore or relaunch from Recents.
         PushTarget.fromLaunchIntent(intent, restored = savedInstanceState != null)?.let(appViewModel::openFromPush)
+        // Files shared from another app. Not replayed on a recreate, restore or relaunch from Recents.
+        if (savedInstanceState == null && !launchedFromHistory(intent)) {
+            ShareIntentParser.parse(intent, packageName)?.let(shareViewModel::onShare)
+        }
         setContent {
             val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
             QuireTheme(themeMode = settings.themeMode, dynamicColor = settings.useDeviceColors) {
-                QuireApp(appViewModel, pairViewModel, pushTargetResolver)
+                QuireApp(appViewModel, pairViewModel, pushTargetResolver, shareViewModel)
                 // Its own dialog window; only while signed in, never over Pair or Scan.
                 val signedIn by appViewModel.signedIn.collectAsStateWithLifecycle()
                 UpdatePromptHost(updateViewModel, visible = signedIn == true)
@@ -68,6 +75,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         // A notification tap while the app is running (the tap intent is CLEAR_TOP | SINGLE_TOP).
         PushTarget.fromIntent(intent)?.let(appViewModel::openFromPush)
+        ShareIntentParser.parse(intent, packageName)?.let(shareViewModel::onShare)
     }
 
     override fun onResume() {
@@ -77,4 +85,6 @@ class MainActivity : ComponentActivity() {
         // Look for a newer release (throttled to once per 6 h inside the checker).
         updateViewModel.onResume()
     }
+
+    private fun launchedFromHistory(intent: Intent) = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
 }
