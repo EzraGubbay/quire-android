@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
@@ -21,6 +22,7 @@ import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Preferences DataStore holding the single encrypted session blob; one instance per process. */
 val Context.sessionDataStore: DataStore<Preferences> by preferencesDataStore(name = "session")
@@ -45,16 +47,21 @@ class SessionRepository(
     @Volatile
     private var cachedToken: String? = null
 
+    private val readFailures = AtomicInteger(0)
+
     /**
      * Current identity. [SessionState.SignedOut] until the first disk read; use [current] to await it. A read error
      * reads as signed out and the read is retried with backoff, so the state follows the store once it recovers.
      */
     val state: StateFlow<SessionState> =
         dataStore.data
-            .retryWhen { cause, attempt ->
+            // Only a real store emission resets the backoff (not the synthetic emptyPreferences() below), so a store
+            // that blips every so often is retried at the base delay instead of drifting to the 30 s ceiling.
+            .onEach { readFailures.set(0) }
+            .retryWhen { cause, _ ->
                 if (cause is IOException) {
                     emit(emptyPreferences())
-                    delay(retryDelayMs(attempt))
+                    delay(retryDelayMs(readFailures.getAndIncrement().toLong()))
                     true
                 } else {
                     false
