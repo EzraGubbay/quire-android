@@ -125,6 +125,13 @@ abstract class NoteDao {
     @Query("DELETE FROM notes WHERE courseSlug = :slug")
     protected abstract suspend fun deleteForCourse(slug: String)
 
+    /** Drops cached bodies of notes the server no longer lists for [slug]. */
+    @Query(
+        "DELETE FROM note_bodies WHERE courseSlug = :slug " +
+            "AND noteId NOT IN (SELECT id FROM notes WHERE courseSlug = :slug)",
+    )
+    protected abstract suspend fun pruneBodies(slug: String)
+
     @Transaction
     open suspend fun replaceForCourse(
         slug: String,
@@ -132,7 +139,30 @@ abstract class NoteDao {
     ) {
         deleteForCourse(slug)
         insertAll(rows)
+        pruneBodies(slug)
     }
+}
+
+@Dao
+abstract class NoteBodyDao {
+    @Query("SELECT * FROM note_bodies WHERE noteId = :noteId")
+    abstract fun observe(noteId: String): Flow<NoteBodyEntity?>
+
+    @Query("SELECT * FROM note_bodies WHERE noteId = :noteId")
+    abstract suspend fun get(noteId: String): NoteBodyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsert(row: NoteBodyEntity)
+
+    @Query("DELETE FROM note_bodies WHERE noteId = :noteId")
+    abstract suspend fun delete(noteId: String)
+
+    /** Marks the cached body as freshly validated (a 304) without rewriting it. */
+    @Query("UPDATE note_bodies SET fetchedAt = :fetchedAt WHERE noteId = :noteId")
+    abstract suspend fun touch(
+        noteId: String,
+        fetchedAt: Long,
+    )
 }
 
 @Dao
@@ -291,6 +321,9 @@ abstract class AccountCacheDao {
     @Query("DELETE FROM notes")
     protected abstract suspend fun deleteNotes()
 
+    @Query("DELETE FROM note_bodies")
+    protected abstract suspend fun deleteNoteBodies()
+
     @Query("DELETE FROM files")
     protected abstract suspend fun deleteFiles()
 
@@ -313,6 +346,7 @@ abstract class AccountCacheDao {
     @Transaction
     open suspend fun clearCourseCache() {
         deleteNotes()
+        deleteNoteBodies()
         deleteFiles()
         deleteSessions()
         deleteCourseCounts()
