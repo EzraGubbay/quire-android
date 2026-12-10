@@ -85,15 +85,22 @@ class ViewerStreamer(
         onProgress: (Long, Long?) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val etag = cache.readEtag(target)
+        // withTimeoutOrNull discards a value produced after the timeout fired, so keep a handle to close it.
+        var late: Response<ResponseBody>? = null
         val response =
             try {
                 // Bounds only the wait for the response headers (the call is streaming); the body copy is not timed.
                 withTimeoutOrNull(revalidateTimeoutMillis) {
-                    api.contentIfNoneMatch(courseSlug, fileId, format, etag)
+                    api.contentIfNoneMatch(courseSlug, fileId, format, etag).also { late = it }
                 }
             } catch (_: IOException) {
                 null
-            } ?: return@withContext
+            }
+        if (response == null) {
+            late?.body()?.close()
+            late?.errorBody()?.close()
+            return@withContext
+        }
         if (response.code() != HTTP_OK || response.body() == null) {
             response.body()?.close()
             response.errorBody()?.close()
