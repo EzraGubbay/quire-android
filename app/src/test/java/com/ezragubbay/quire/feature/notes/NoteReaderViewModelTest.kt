@@ -9,6 +9,7 @@ import com.ezragubbay.quire.core.data.course.FakeBrowseApi
 import com.ezragubbay.quire.core.data.course.networkDown
 import com.ezragubbay.quire.core.data.note.NoteRepository
 import com.ezragubbay.quire.core.database.QuireDatabase
+import com.ezragubbay.quire.core.markdown.NoteBlock
 import com.ezragubbay.quire.core.network.ApiResult
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.NoteFetch

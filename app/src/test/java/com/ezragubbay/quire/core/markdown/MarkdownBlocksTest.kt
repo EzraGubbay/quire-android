@@ -1,4 +1,4 @@
-package com.ezragubbay.quire.feature.notes
+package com.ezragubbay.quire.core.markdown
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

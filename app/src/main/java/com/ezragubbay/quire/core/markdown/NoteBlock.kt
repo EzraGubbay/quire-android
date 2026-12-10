@@ -1,4 +1,4 @@
-package com.ezragubbay.quire.feature.notes
+package com.ezragubbay.quire.core.markdown
 
 /** One renderable chunk of a note: Markdown prose (inline math stays inside it) or a `$$ … $$` equation. */
 sealed interface NoteBlock {

@@ -45,6 +45,7 @@ import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.data.note.NoteLink
 import com.ezragubbay.quire.core.designsystem.component.ErrorState
 import com.ezragubbay.quire.core.designsystem.component.QuirePullToRefresh
+import com.ezragubbay.quire.core.markdown.NoteBlock
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.LinkResolverDef
 import io.noties.markwon.Markwon

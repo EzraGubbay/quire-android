@@ -1,4 +1,4 @@
-package com.ezragubbay.quire.feature.notes
+package com.ezragubbay.quire.core.markdown
 
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.QuireJson

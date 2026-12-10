@@ -2,6 +2,9 @@ package com.ezragubbay.quire.feature.notes
 
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import com.ezragubbay.quire.core.markdown.NoteBlock
+import com.ezragubbay.quire.core.markdown.mathMarkdownBlocks
+import com.ezragubbay.quire.core.markdown.noteMarkdownBlocks
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.QuireJson
 import com.ezragubbay.quire.core.network.VendoredContract

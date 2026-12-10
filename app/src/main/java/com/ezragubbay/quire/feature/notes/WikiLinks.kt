@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.feature.notes
 
 import com.ezragubbay.quire.core.data.note.NoteLink
+import com.ezragubbay.quire.core.markdown.outsideCode
 import java.net.URLDecoder
 import java.net.URLEncoder
 

@@ -1,4 +1,4 @@
-package com.ezragubbay.quire.feature.notes
+package com.ezragubbay.quire.core.markdown
 
 /**
  * Markdown from the server (notes, AI answers) writes math the way the Quire web app reads it: `$…$` inline, `$$…$$`
