@@ -62,13 +62,20 @@ fun wikiDestination(
     url: String,
     links: List<NoteLink>,
 ): WikiDestination? {
-    if (!url.startsWith(WIKI_SCHEME)) return null
-    val target = decode(url.removePrefix(WIKI_SCHEME)) ?: return null
-    val link = links.firstOrNull { it.target == target } ?: return null
-    val id = link.resolvedId ?: return null
-    return when (link.kind) {
-        "note" -> WikiDestination.Note(id)
-        "document" -> WikiDestination.File(id, target.substringAfter('#', "").toIntOrNull()?.takeIf { it > 0 })
+    val target = url.takeIf { it.startsWith(WIKI_SCHEME) }?.let { decode(it.removePrefix(WIKI_SCHEME)) }
+    val link = links.firstOrNull { it.target == target }
+    val id = link?.resolvedId
+    return when {
+        target == null || id == null -> null
+        link.kind == "note" -> WikiDestination.Note(id)
+        link.kind == "document" ->
+            WikiDestination.File(
+                id,
+                target.substringAfter('#', "").toIntOrNull()?.takeIf {
+                    it >
+                        0
+                },
+            )
         else -> null
     }
 }
