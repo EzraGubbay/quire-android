@@ -39,6 +39,33 @@ class ViewerCacheTest {
         assertTrue(cache.etagFile(fresh).exists())
     }
 
+    @Test fun trim_keepsAnOriginalWhoseTitleEndsInEtag() {
+        val cache = ViewerCache(tmp.root)
+        val original = cache.fileFor("f9", "original", "notes.etag").also { it.parentFile!!.mkdirs() }
+        original.writeBytes(ByteArray(4))
+        val pdf = put(cache, "a.pdf", 4, 1_000L, "\"a\"")
+
+        cache.trim()
+
+        assertTrue("an original titled *.etag is not an orphan sidecar", original.exists())
+        assertTrue(pdf.exists())
+        assertTrue(cache.etagFile(pdf).exists())
+    }
+
+    @Test fun trim_evictedOriginalTitledEtag_takesItsOwnSidecar() {
+        val cache = ViewerCache(tmp.root, capBytes = 10)
+        val old = cache.fileFor("f9", "original", "notes.etag").also { it.parentFile!!.mkdirs() }
+        old.writeBytes(ByteArray(6))
+        old.setLastModified(1_000L)
+        cache.writeEtag(old, "\"o\"")
+        val fresh = put(cache, "b.pdf", 6, 2_000L)
+
+        cache.trim(keep = fresh)
+
+        assertFalse(old.exists())
+        assertFalse(cache.etagFile(old).exists())
+    }
+
     @Test fun trim_sidecarBytesDoNotCountTowardCap() {
         val cache = ViewerCache(tmp.root, capBytes = 10)
         val a = put(cache, "a.pdf", 5, 1_000L, "\"a-very-long-etag-value\"")
@@ -81,5 +108,30 @@ class ViewerCacheTest {
         cache.clear()
 
         assertFalse(cache.root.exists())
+    }
+
+    @Test fun trim_treatsACachedNameEndingInPartAsAnOrdinaryFile() {
+        val cache = ViewerCache(tmp.root, capBytes = 10)
+        // A title can end in ".part"; only the in-flight temporary suffix may be exempt from the cap.
+        val old = put(cache, "f1-notes.part", 6, 1_000L)
+        val fresh = put(cache, "f2-b.pdf", 6, 2_000L)
+
+        cache.trim(keep = fresh)
+
+        assertFalse("a cached file named *.part is evictable", old.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test fun trim_skipsTheInFlightPartFile() {
+        val cache = ViewerCache(tmp.root, capBytes = 10)
+        val target = File(cache.root, "f1-a.pdf")
+        val inFlight = cache.partFile(target).also { it.parentFile!!.mkdirs() }
+        inFlight.writeBytes(ByteArray(50))
+        inFlight.setLastModified(1_000L)
+        val fresh = put(cache, "f2-b.pdf", 6, 2_000L)
+
+        cache.trim(keep = fresh)
+
+        assertTrue("an in-flight download is not evicted", inFlight.exists())
     }
 }

@@ -34,6 +34,8 @@ import com.ezragubbay.quire.core.upload.WorkManagerUploadScheduler
 import com.ezragubbay.quire.sync.SyncWorkerFactory
 import com.ezragubbay.quire.testing.MockWebServerRule
 import com.ezragubbay.quire.testing.SessionSeedRule
+import com.ezragubbay.quire.testing.serveCourseBundle
+import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
@@ -208,25 +210,21 @@ class UploadJourneyTest {
     // --- Helpers --------------------------------------------------------------------------------
 
     private fun openCourse() {
-        server.enqueueFixture("courses-list.json")
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture("course-files.json")
-        server.enqueueFixture("course-notes.json")
+        server.serveCourses()
+        server.serveCourseBundle()
         scenario = ActivityScenario.launch(Intent(context, MainActivity::class.java))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("course-card-signals-and-systems").performClick()
         awaitTag("screen-course")
     }
 
-    /** Switches to a tab, waits for its list, then for the course bundle's last (notes) request. */
+    /** Switches to a tab and waits for its list. */
     private fun openTab(
         tabTag: String,
         listTag: String,
     ) {
         composeRule.onNodeWithTag(tabTag).performClick()
         awaitTag(listTag)
-        server.awaitRequest("/notes")
     }
 
     /** The picker answers with [file]; nothing from the real system picker is shown. */
@@ -256,8 +254,9 @@ class UploadJourneyTest {
     }
 
     /**
-     * Queues the responses the worker consumes, in order: the accepted job, the done job, then the course refetch
-     * (`refreshCourse`: detail, sessions, files, notes) carrying the new file or note.
+     * Queues the responses the worker consumes in order (the accepted job, then the done job) and routes the course
+     * refetch (`refreshCourse`: detail, sessions, files, notes) to fixtures carrying the new file or note. The
+     * routes are swapped only once the screen's own bundle fetch has been served the old ones.
      */
     private fun enqueueUploadToDone(
         done: String,
@@ -266,10 +265,9 @@ class UploadJourneyTest {
     ) {
         server.enqueueFixture("upload-accepted.json", code = 202)
         server.enqueueFixture(done)
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture(files)
-        server.enqueueFixture(notes)
+        server.awaitServed("courses/signals-and-systems/files")
+        server.awaitServed("courses/signals-and-systems/notes")
+        server.serveCourseBundle(files = files, notes = notes)
     }
 
     /** Meets the network constraint of the upload's work, so the worker runs under the test driver. */

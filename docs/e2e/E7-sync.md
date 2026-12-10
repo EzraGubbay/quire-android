@@ -108,6 +108,35 @@ the `{…}` segments.
 | `pinned-badge` | Marks a course as pinned (available offline). |
 | `storage-cap-warning` | Shown when a pin's offline footprint would exceed the storage cap. |
 
+### Share to Quire — placed by QMOB-E7-S4 (#54)
+
+Quire appears in the system share sheet for PDF and Markdown files; the signed-in shell shows a course picker.
+No instrumented journey yet (no emulator in the current workflow): covered by unit and Robolectric tests, deferred here.
+
+| Tag | Meaning |
+|---|---|
+| `share-sheet` | The share bottom sheet body. |
+| `share-title` | "Upload N files to…" (singular for one file). |
+| `share-course-{slug}` | One course row (name, code · semester); tap queues the shared files there. |
+| `share-courses-loading` | Courses are being fetched (first launch after pairing). |
+| `share-courses-empty` | No courses are available to pick. |
+| `share-preparing` | Files are being copied into app storage. |
+| `share-result` | Files that were refused, each with its reason. |
+| `share-done` | Closes the result and opens the course when something was queued. |
+| `share-cancel` | Discards the share. |
+
+### Uploads screen — placed by QMOB-E7-S5 (#55)
+
+Reached from the Downloads tab's top bar. Rows reuse the course tabs' `upload-row-{id}`, `upload-state-*` and
+`action-*-upload` tags. No instrumented journey yet (no emulator in the current workflow); deferred.
+
+| Tag | Meaning |
+|---|---|
+| `action-uploads` | Downloads top-bar button that opens the Uploads screen. |
+| `screen-uploads` | The Uploads screen. |
+| `upload-group-{slug}` | A course's header on the screen; tap opens the course. |
+| `uploads-empty` | Nothing is uploading. |
+
 Inherited from earlier epics and reused to reach the surfaces above: `screen-courses`, `course-list`,
 `course-card-{slug}`, `screen-course`, `course-tabs`, `tab-files`, `file-list`, `file-row-{fileId}`
 (E4); `screen-pdf-viewer`, `pdf-page-{n}`, `download-row-{fileId}` (E5); `action-settings`,

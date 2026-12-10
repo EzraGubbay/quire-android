@@ -26,6 +26,7 @@ import com.ezragubbay.quire.feature.courses.files.parseSelectedTypes
 import com.ezragubbay.quire.feature.courses.files.tag
 import com.ezragubbay.quire.feature.upload.UploadMessage
 import com.ezragubbay.quire.feature.upload.messages
+import com.ezragubbay.quire.feature.upload.routedToDocuments
 import com.ezragubbay.quire.sync.PinController
 import dagger.Binds
 import dagger.Module
@@ -238,7 +239,8 @@ private fun toUiState(
         pinned = bundle.pin.first,
         capWarning = bundle.pin.second,
         fileUploads = bundle.uploads.filter { it.target == UploadTarget.DOCUMENT },
-        noteUploads = bundle.uploads.filter { it.target == UploadTarget.NOTE },
+        // AUTO: picked on the Notes tab, the server has not said yet where it goes.
+        noteUploads = bundle.uploads.filter { it.target == UploadTarget.NOTE || it.target == UploadTarget.AUTO },
         preparingUpload = bundle.preparing,
         downloads = bundle.downloads,
     )
@@ -310,6 +312,15 @@ class CourseViewModel
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), CourseUiState.Loading)
 
         private val uploadMessages = Channel<UploadMessage>(Channel.UNLIMITED)
+
+        init {
+            // On a server that routes Notes-tab picks itself, "saved to Documents" is known only once it answers.
+            viewModelScope.launch {
+                uploads.observe(slug).routedToDocuments().collect {
+                    uploadMessages.trySend(UploadMessage.SavedToDocuments(it))
+                }
+            }
+        }
 
         /** One-shot notes about picked files (refusals, a PDF that went to Documents); shown as snackbars. */
         val messages: Flow<UploadMessage> = uploadMessages.receiveAsFlow()

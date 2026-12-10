@@ -54,6 +54,15 @@ class ThreadRepository
         suspend fun createThread(slug: String): ApiResult<ThreadDto> =
             chat.createThread(slug).also { if (it is ApiResult.Success) db.threadDao().upsert(it.value.toEntity()) }
 
+        /** The server's get-or-create thread for a file, cached like [createThread] so the chat list shows it. */
+        suspend fun fileThread(
+            slug: String,
+            fileId: String,
+        ): ApiResult<ThreadDto> =
+            chat.fileThread(slug, fileId).also {
+                if (it is ApiResult.Success) db.threadDao().upsert(it.value.toEntity())
+            }
+
         /**
          * Deletes a thread on the server and drops it from the cache. A 404 counts as done: the thread is already
          * gone on the server, so keeping it cached would only resurrect a ghost row. Any other failure leaves the

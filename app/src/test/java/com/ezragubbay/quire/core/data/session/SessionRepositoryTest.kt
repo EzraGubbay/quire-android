@@ -216,6 +216,20 @@ class SessionRepositoryTest {
         }
 
     @Test
+    fun readBackoff_resetsAfterEachGoodRead() =
+        sessionTest {
+            val dataStore = store()
+            repo(dataStore).signInDefault()
+            val blipping = BlippingDataStore(dataStore, blips = 6)
+            val restored = repo(blipping)
+            advanceTimeBy(6_500)
+            runCurrent()
+            // Every blip follows a good read, so each retry waits the base 1 s (6 blips -> 7 reads by 6.5 s).
+            assertEquals(7, blipping.reads)
+            assertEquals(SessionState.SignedIn(SERVER, "ezra", "Pixel 9"), restored.state.value)
+        }
+
+    @Test
     fun signedOutState_hasNoTokenInToString() {
         assertFalse(SessionState.SignedIn(SERVER, "ezra", "Pixel 9").toString().contains(TOKEN))
     }
@@ -232,6 +246,28 @@ class SessionRepositoryTest {
                 if (failures > 0) {
                     failures--
                     throw IOException("read failed")
+                }
+                emitAll(delegate.data)
+            }
+
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
+            delegate.updateData(transform)
+    }
+
+    /** Each read emits the real value and then fails, [blips] times; afterwards it behaves like the delegate. */
+    private class BlippingDataStore(
+        private val delegate: DataStore<Preferences>,
+        var blips: Int,
+    ) : DataStore<Preferences> {
+        var reads = 0
+
+        override val data: Flow<Preferences> =
+            flow {
+                reads++
+                if (blips > 0) {
+                    blips--
+                    emit(delegate.data.first())
+                    throw IOException("read blipped")
                 }
                 emitAll(delegate.data)
             }

@@ -29,6 +29,23 @@ class PinnedCourseDiffTest {
     }
 
     @Test
+    fun staleFile_isChanged_whenHeld_evenWithSameUpdatedAt_andMissingWhenNot() {
+        val same = listOf(file("a", "t1"))
+        val held = PinnedCourseDiff.compute(same, same, listOf(HeldDownload("a")), stale = setOf("a"))
+        assertEquals(listOf("a"), ids(held.changed))
+
+        val gone = PinnedCourseDiff.compute(same, same, emptyList(), stale = setOf("a"))
+        assertEquals(listOf("a"), ids(gone.missing))
+        assertTrue(gone.changed.isEmpty())
+    }
+
+    @Test
+    fun staleFile_isChanged_evenOnRePinWithNoPriorSnapshot() {
+        val diff = PinnedCourseDiff.compute(emptyList(), listOf(file("a")), listOf(HeldDownload("a")), setOf("a"))
+        assertEquals(listOf("a"), ids(diff.changed))
+    }
+
+    @Test
     fun changedButNotHeld_isMissing_notChanged() {
         val diff = PinnedCourseDiff.compute(listOf(file("a", "t1")), listOf(file("a", "t2")), emptyList())
         assertEquals(listOf("a"), ids(diff.missing))

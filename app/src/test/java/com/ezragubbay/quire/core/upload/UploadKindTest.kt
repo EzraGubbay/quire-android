@@ -92,4 +92,36 @@ class UploadKindTest {
             UploadKind.classify(null, "text/plain", textHead, UploadTab.FILES),
         )
     }
+
+    @Test
+    fun serverPicksKind_onNotes_letsTheServerRouteBothFormats() {
+        assertEquals(
+            accepted(UploadFormat.PDF, UploadTarget.AUTO),
+            UploadKind.classify("p.pdf", "application/pdf", pdfHead, UploadTab.NOTES, serverPicksKind = true),
+        )
+        assertEquals(
+            accepted(UploadFormat.MARKDOWN, UploadTarget.AUTO),
+            UploadKind.classify("n.md", "text/markdown", textHead, UploadTab.NOTES, serverPicksKind = true),
+        )
+    }
+
+    @Test
+    fun serverPicksKind_stillRejectsAFakePdf() {
+        assertEquals(
+            Classified.Rejected(UploadRejection.NOT_A_PDF),
+            UploadKind.classify("fake.pdf", "application/pdf", textHead, UploadTab.NOTES, serverPicksKind = true),
+        )
+    }
+
+    @Test
+    fun serverPicksKind_onFiles_isStillADocument() {
+        assertEquals(
+            accepted(UploadFormat.PDF, UploadTarget.DOCUMENT),
+            UploadKind.classify("l.pdf", "application/pdf", pdfHead, UploadTab.FILES, serverPicksKind = true),
+        )
+        assertEquals(
+            accepted(UploadFormat.MARKDOWN, UploadTarget.DOCUMENT),
+            UploadKind.classify("n.md", "text/markdown", textHead, UploadTab.FILES, serverPicksKind = true),
+        )
+    }
 }

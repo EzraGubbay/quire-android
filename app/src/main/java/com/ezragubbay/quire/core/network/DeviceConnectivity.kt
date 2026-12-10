@@ -29,23 +29,7 @@ class AndroidDeviceConnectivity
         override val online: Flow<Boolean> =
             callbackFlow {
                 val manager = context.getSystemService(ConnectivityManager::class.java)
-                val callback =
-                    object : ConnectivityManager.NetworkCallback() {
-                        override fun onAvailable(network: Network) {
-                            trySend(manager.hasInternet(network))
-                        }
-
-                        override fun onCapabilitiesChanged(
-                            network: Network,
-                            capabilities: NetworkCapabilities,
-                        ) {
-                            trySend(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
-                        }
-
-                        override fun onLost(network: Network) {
-                            trySend(false)
-                        }
-                    }
+                val callback = InternetCallback { trySend(it) }
                 trySend(manager.hasInternet(manager.activeNetwork))
                 manager.registerDefaultNetworkCallback(callback)
                 awaitClose { manager.unregisterNetworkCallback(callback) }
@@ -55,6 +39,26 @@ class AndroidDeviceConnectivity
             network != null &&
                 getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
+
+/**
+ * Reports internet capability of the default network. `onAvailable` is deliberately not overridden: on API 29+ it
+ * is always followed by `onCapabilitiesChanged`, and at that moment the capabilities may not be populated yet, so
+ * answering from it could flash a wrong value.
+ */
+internal class InternetCallback(
+    private val send: (Boolean) -> Unit,
+) : ConnectivityManager.NetworkCallback() {
+    override fun onCapabilitiesChanged(
+        network: Network,
+        capabilities: NetworkCapabilities,
+    ) {
+        send(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+    }
+
+    override fun onLost(network: Network) {
+        send(false)
+    }
+}
 
 @Module
 @InstallIn(SingletonComponent::class)

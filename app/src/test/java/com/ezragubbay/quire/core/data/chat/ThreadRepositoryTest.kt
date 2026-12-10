@@ -42,6 +42,7 @@ private class FakeThreadsApi : ChatApi {
     var course: ApiResult<List<ThreadDto>> = ApiResult.Success(emptyList())
     var created: ApiResult<ThreadDto> = ApiResult.Success(thread("new"))
     var deleted: ApiResult<Unit> = ApiResult.Success(Unit)
+    var fileThread: ApiResult<ThreadDto> = ApiResult.Success(thread("file", documentId = "doc"))
     val deleteCalls = mutableListOf<Pair<String, String>>()
     var recentCalls = 0
 
@@ -64,7 +65,7 @@ private class FakeThreadsApi : ChatApi {
     override suspend fun fileThread(
         slug: String,
         fileId: String,
-    ): ApiResult<ThreadDto> = error("unused")
+    ): ApiResult<ThreadDto> = fileThread
 
     override suspend fun deleteThread(
         slug: String,
@@ -284,5 +285,18 @@ class ThreadRepositoryTest {
 
             assertEquals(ApiResult.Failure.Server(500), result)
             assertEquals(listOf("a"), cachedIds("sig"))
+        }
+
+    @Test
+    fun fileThreadCachesItAtOnce_andFailureDoesNot() =
+        runBlocking {
+            val ok = repo.fileThread("sig", "f1")
+
+            assertEquals("file", (ok as ApiResult.Success).value.id)
+            assertEquals(listOf("file"), cachedIds("sig"))
+
+            api.fileThread = ApiResult.Failure.Network(IOException("down"))
+            repo.fileThread("sig", "f2")
+            assertEquals(listOf("file"), cachedIds("sig"))
         }
 }

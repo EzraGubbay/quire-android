@@ -125,11 +125,12 @@ class CourseViewModelTest {
                 listOf(
                     upload("d1", UploadTarget.DOCUMENT),
                     upload("n1", UploadTarget.NOTE),
+                    upload("a1", UploadTarget.AUTO),
                 )
 
             val content = ui() as CourseUiState.Content
             assertEquals(listOf("d1"), content.fileUploads.map { it.id })
-            assertEquals(listOf("n1"), content.noteUploads.map { it.id })
+            assertEquals(listOf("n1", "a1"), content.noteUploads.map { it.id })
         }
 
     @Test
@@ -155,6 +156,19 @@ class CourseViewModelTest {
                 ),
                 seen,
             )
+        }
+
+    @Test
+    fun aNotesUploadTheServerRoutedToDocuments_emitsTheSavedToDocumentsNotice() =
+        runTest {
+            val vm = vm()
+            val seen = mutableListOf<UploadMessage>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.messages.collect { seen += it } }
+            uploads.items.value = listOf(upload("p1", UploadTarget.AUTO))
+
+            uploads.items.value = listOf(upload("p1", UploadTarget.DOCUMENT))
+
+            assertEquals(listOf<UploadMessage>(UploadMessage.SavedToDocuments("p1.md")), seen)
         }
 
     @Test

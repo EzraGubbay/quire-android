@@ -62,6 +62,9 @@ sealed interface PushTarget {
         const val EXTRA_FILE_ID = "fileId"
         const val EXTRA_NOTE_ID = "noteId"
 
+        /** The wire type the upload result notifications carry; local, never sent by the server. */
+        const val TYPE_UPLOAD = "upload"
+
         /**
          * The target of a notification tap, or null when [intent] is not one ([ACTION_OPEN_FROM_PUSH]). Missing,
          * blank or unknown extras never fail: no course or an unknown type opens [Home]; a missing file or note id
@@ -102,6 +105,7 @@ sealed interface PushTarget {
             return when (type) {
                 PushEvent.TYPE_FILES_ADDED, PushEvent.TYPE_HOMEWORK_DUE -> file?.let { File(slug, it) } ?: Course(slug)
                 PushEvent.TYPE_NOTE_SYNTHESIZED -> note?.let { Note(slug, it) } ?: Course(slug)
+                TYPE_UPLOAD -> file?.let { File(slug, it) } ?: note?.let { Note(slug, it) } ?: Course(slug)
                 else -> Home
             }
         }

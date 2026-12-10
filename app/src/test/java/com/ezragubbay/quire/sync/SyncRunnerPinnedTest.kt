@@ -17,8 +17,9 @@ import org.junit.rules.TemporaryFolder
 
 private class StubSource(
     val results: Map<String, SyncState> = emptyMap(),
+    val listState: SyncState = SyncState.Synced,
 ) : CourseSyncSource {
-    override suspend fun refreshCourses() = SyncState.Synced
+    override suspend fun refreshCourses() = listState
 
     override suspend fun courseSlugs() = listOf("pinned", "plain")
 
@@ -27,7 +28,10 @@ private class StubSource(
 
 private class RecordingPinned(
     val explode: Boolean = false,
+    val explodeForget: Boolean = false,
 ) : PinnedSync {
+    val forgotten = mutableListOf<List<String>>()
+
     val snapshots = mutableListOf<String>()
     val after = mutableListOf<Pair<String, List<PinFile>>>()
     private val before = listOf(PinFile("f", "t1", true, 1))
@@ -40,6 +44,11 @@ private class RecordingPinned(
         } else {
             null
         }
+
+    override suspend fun forgetMissing(present: Collection<String>) {
+        forgotten += present.toList()
+        if (explodeForget) error("boom")
+    }
 
     override suspend fun afterRefresh(
         slug: String,
@@ -88,6 +97,25 @@ class SyncRunnerPinnedTest {
         val pinned = RecordingPinned()
         run(StubSource(mapOf("pinned" to offline)), pinned)
         assertEquals(emptyList<String>(), pinned.after.map { it.first })
+    }
+
+    @Test
+    fun successfulListRefresh_prunesWithTheListedSlugs() {
+        val pinned = RecordingPinned()
+        run(StubSource(), pinned)
+        assertEquals(listOf(listOf("pinned", "plain")), pinned.forgotten)
+    }
+
+    @Test
+    fun failedListRefresh_doesNotPrune() {
+        val pinned = RecordingPinned()
+        run(StubSource(listState = SyncState.Failed(ApiResult.Failure.NotFound())), pinned)
+        assertEquals(emptyList<List<String>>(), pinned.forgotten)
+    }
+
+    @Test
+    fun pruneFailure_neverFailsTheSync() {
+        assertEquals(SyncOutcome.Success, run(StubSource(), RecordingPinned(explodeForget = true)))
     }
 
     @Test

@@ -28,6 +28,7 @@ data class OfflineSettings(
  * Persists [OfflineSettings] in the app's settings DataStore, plus the per-course auto-download batches behind the
  * 'N new files downloaded' summary: files are queued by [startBatch] and the summary is due once the last one settles.
  */
+@Suppress("TooManyFunctions") // one accessor per persisted offline preference
 class OfflineSettingsStore(
     private val dataStore: DataStore<Preferences>,
 ) {
@@ -57,7 +58,29 @@ class OfflineSettingsStore(
             prefs[PINNED] = prefs[PINNED].orEmpty() - slug
             prefs[CAP_PAUSED] = prefs[CAP_PAUSED].orEmpty() - slug
             prefs[PENDING] = prefs[PENDING].orEmpty().filterNot { it.startsWith(slug + SEP) }.toSet()
+            prefs[STALE] = prefs[STALE].orEmpty().filterNot { it.startsWith(slug + SEP) }.toSet()
             prefs.remove(doneKey(slug))
+        }
+    }
+
+    /** File ids of [slug] whose changed copy could not be replaced yet (the cap blocked it); still held offline. */
+    suspend fun staleFiles(slug: String): Set<String> =
+        dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[STALE]
+            .orEmpty()
+            .filter { it.startsWith(slug + SEP) }
+            .map { it.removePrefix(slug + SEP) }
+            .toSet()
+
+    /** Replaces the course's stale entries with [ids]. */
+    suspend fun setStaleFiles(
+        slug: String,
+        ids: Set<String>,
+    ) {
+        dataStore.edit { prefs ->
+            val others = prefs[STALE].orEmpty().filterNot { it.startsWith(slug + SEP) }
+            prefs[STALE] = (others + ids.map { slug + SEP + it }).toSet()
         }
     }
 
@@ -67,12 +90,23 @@ class OfflineSettingsStore(
             prefs.remove(PINNED)
             prefs.remove(CAP_PAUSED)
             prefs.remove(PENDING)
+            prefs.remove(STALE)
             prefs
                 .asMap()
                 .keys
                 .filter { it.name.startsWith(DONE_PREFIX) }
                 .forEach { prefs.remove(it) }
         }
+    }
+
+    /** Whether a first pin already asked for the notification permission (per install, kept across sign-out). */
+    suspend fun pinPermissionAsked(): Boolean =
+        dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[PIN_PERMISSION_ASKED] == true
+
+    suspend fun markPinPermissionAsked() {
+        dataStore.edit { it[PIN_PERMISSION_ASKED] = true }
     }
 
     suspend fun setCapBytes(bytes: Long) {
@@ -142,6 +176,8 @@ class OfflineSettingsStore(
         val NOTIFY = booleanPreferencesKey("offline_notify")
         val CAP_PAUSED = stringSetPreferencesKey("offline_cap_paused")
         val PENDING = stringSetPreferencesKey("offline_batch_pending")
+        val PIN_PERMISSION_ASKED = booleanPreferencesKey("offline_pin_permission_asked")
+        val STALE = stringSetPreferencesKey("offline_stale")
 
         const val DONE_PREFIX = "offline_batch_done_"
 

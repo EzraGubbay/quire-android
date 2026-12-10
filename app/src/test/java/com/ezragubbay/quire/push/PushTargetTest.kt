@@ -66,6 +66,13 @@ class PushTargetTest {
     }
 
     @Test
+    fun upload_opensTheFile_theNote_orTheCourse() {
+        listOf(PushTarget.File("c", "f1"), PushTarget.Note("c", "n1"), PushTarget.Course("c")).forEach {
+            assertEquals(it, PushTarget.fromIntent(tapIntent(PushTarget.TYPE_UPLOAD, it)))
+        }
+    }
+
+    @Test
     fun noteSynthesized_failed_opensTheCourse() {
         val target = PushTarget.Course("signals-and-systems")
         assertEquals(target, PushTarget.fromIntent(tapIntent(PushEvent.TYPE_NOTE_SYNTHESIZED, target)))
