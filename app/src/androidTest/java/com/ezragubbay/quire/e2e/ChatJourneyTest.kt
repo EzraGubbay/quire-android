@@ -45,6 +45,7 @@ import java.util.UUID
  *  - `GET /threads` — recent threads across courses ([CHAT_THREADS_RECENT]);
  *  - `GET /courses/{course}/threads[?documentId=]` — a course's threads, document-scoped when filtered;
  *  - `POST /courses/{course}/threads` → `201` a new thread ([CHAT_THREAD_CREATED]);
+ *  - `POST /courses/{course}/files/{fileId}/thread` — get-or-create the file's thread ([CHAT_FILE_THREAD]);
  *  - `GET /courses/{course}/threads/{id}/messages` — history ([CHAT_MESSAGES_HISTORY] / empty);
  *  - `POST .../messages` — the answer streams as **NDJSON** (`application/x-ndjson`), one event per
  *    line `type: user | delta | done | error`, delivered chunked + throttled by
@@ -456,9 +457,9 @@ class ChatJourneyTest {
         openLectureFile()
         awaitTag("pdf-page-1")
 
-        // 'Ask about this document' reuses the most recent document thread (via ?documentId=) rather
-        // than creating a duplicate, and opens the conversation with a header naming the document.
-        server.enqueueFixture(CHAT_THREADS_DOCUMENT) // GET /courses/{course}/threads?documentId=
+        // 'Ask about this document' asks the server for the file's thread (get-or-create, so no
+        // duplicate) and opens the conversation with a header naming the document.
+        server.enqueueFixture(CHAT_FILE_THREAD) // POST /courses/{course}/files/{fileId}/thread
         server.enqueueFixture(CHAT_MESSAGES_HISTORY)
         composeRule.onNodeWithTag("action-ask-about-doc").performClick()
         awaitTag("conversation-doc-header")
@@ -579,7 +580,7 @@ class ChatJourneyTest {
 
         const val CHAT_THREADS_RECENT = "chat-threads-recent.json"
         const val CHAT_THREADS_COURSE = "chat-threads-course.json"
-        const val CHAT_THREADS_DOCUMENT = "chat-threads-document.json"
+        const val CHAT_FILE_THREAD = "chat-file-thread.json"
         const val CHAT_THREAD_CREATED = "chat-thread-created.json"
         const val CHAT_MESSAGES_EMPTY = "chat-messages-empty.json"
         const val CHAT_MESSAGES_HISTORY = "chat-messages-history.json"

@@ -19,6 +19,11 @@ class ChatClient(
     ): ApiResult<ThreadDto> =
         apiCall(requireBody = true) { api.createThread(slug, CreateThreadRequest(title, documentId)) }
 
+    override suspend fun fileThread(
+        slug: String,
+        fileId: String,
+    ): ApiResult<ThreadDto> = apiCall(requireBody = true) { api.fileThread(slug, fileId) }
+
     override suspend fun deleteThread(
         slug: String,
         threadId: String,

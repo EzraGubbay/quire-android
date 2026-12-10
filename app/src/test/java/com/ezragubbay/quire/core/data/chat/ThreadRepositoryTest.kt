@@ -59,6 +59,11 @@ private class FakeThreadsApi : ChatApi {
         documentId: String?,
     ) = created
 
+    override suspend fun fileThread(
+        slug: String,
+        fileId: String,
+    ): ApiResult<ThreadDto> = error("unused")
+
     override suspend fun deleteThread(
         slug: String,
         threadId: String,

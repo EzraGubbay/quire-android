@@ -27,6 +27,12 @@ interface ChatRestApi {
         @Body body: CreateThreadRequest,
     ): Response<ThreadDto>
 
+    @POST("courses/{course}/files/{fileId}/thread")
+    suspend fun fileThread(
+        @Path("course") slug: String,
+        @Path("fileId") fileId: String,
+    ): Response<ThreadDto>
+
     @DELETE("courses/{course}/threads/{threadId}")
     suspend fun deleteThread(
         @Path("course") slug: String,
