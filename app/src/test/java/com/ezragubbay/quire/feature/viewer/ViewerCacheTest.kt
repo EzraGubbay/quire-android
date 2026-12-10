@@ -109,4 +109,29 @@ class ViewerCacheTest {
 
         assertFalse(cache.root.exists())
     }
+
+    @Test fun trim_treatsACachedNameEndingInPartAsAnOrdinaryFile() {
+        val cache = ViewerCache(tmp.root, capBytes = 10)
+        // A title can end in ".part"; only the in-flight temporary suffix may be exempt from the cap.
+        val old = put(cache, "f1-notes.part", 6, 1_000L)
+        val fresh = put(cache, "f2-b.pdf", 6, 2_000L)
+
+        cache.trim(keep = fresh)
+
+        assertFalse("a cached file named *.part is evictable", old.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test fun trim_skipsTheInFlightPartFile() {
+        val cache = ViewerCache(tmp.root, capBytes = 10)
+        val target = File(cache.root, "f1-a.pdf")
+        val inFlight = cache.partFile(target).also { it.parentFile!!.mkdirs() }
+        inFlight.writeBytes(ByteArray(50))
+        inFlight.setLastModified(1_000L)
+        val fresh = put(cache, "f2-b.pdf", 6, 2_000L)
+
+        cache.trim(keep = fresh)
+
+        assertTrue("an in-flight download is not evicted", inFlight.exists())
+    }
 }

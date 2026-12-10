@@ -58,6 +58,9 @@ class ViewerCache(
      */
     fun etagFile(target: File) = File(target.path + ETAG_SUFFIX)
 
+    /** The in-flight temporary copy of [target]. Its `~` suffix, like the sidecar's, cannot collide with a cached name. */
+    fun partFile(target: File) = File(target.path + PART_SUFFIX)
+
     /** The stored `ETag` of [target] (quotes kept verbatim), or null when there is no usable validator. */
     fun readEtag(target: File): String? =
         runCatching { etagFile(target).takeIf { it.isFile }?.readText()?.trim() }
@@ -103,6 +106,6 @@ class ViewerCache(
 
     private companion object {
         const val ETAG_SUFFIX = "~etag"
-        const val PART_SUFFIX = ".part"
+        const val PART_SUFFIX = "~part"
     }
 }

@@ -17,7 +17,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /**
- * Streams the content endpoint into a temporary file (write to `.part`, move into place when complete). Cancellable,
+ * Streams the content endpoint into a temporary file (write to `~part`, move into place when complete). Cancellable,
  * and deliberately free of Room/WorkManager: this is viewing, not downloading.
  *
  * A cached copy is revalidated on every open with `If-None-Match` against the `ETag` stored in a sidecar next to it:
@@ -118,7 +118,7 @@ class ViewerStreamer(
     }
 
     /**
-     * Streams a successful [response] to `<target>.part`, then swaps it in and records its `ETag`. The old validator
+     * Streams a successful [response] to `<target>~part`, then swaps it in and records its `ETag`. The old validator
      * is dropped before the move so a crash in between leaves a copy with no validator (the next open refetches
      * unconditionally) rather than new bytes paired with an old ETag.
      */
@@ -128,7 +128,7 @@ class ViewerStreamer(
         onProgress: (Long, Long?) -> Unit,
     ) {
         target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
+        val part = cache.partFile(target)
         var finished = false
         try {
             val body = response.body()

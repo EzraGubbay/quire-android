@@ -89,7 +89,7 @@ class ViewerStreamerTest {
         cache.root
             .listFiles()
             .orEmpty()
-            .none { it.name.endsWith(".part") }
+            .none { it.name.endsWith("~part") }
 
     /** Primes the cache with [v1] / `"v1"` through a first, miss open. */
     private suspend fun prime(s: ViewerStreamer) {
@@ -109,7 +109,7 @@ class ViewerStreamerTest {
             }
             assertArrayEquals(v1, target.readBytes())
             assertEquals(40_000L, progress.last())
-            assertFalse(File(target.path + ".part").exists())
+            assertFalse(File(target.path + "~part").exists())
         }
 
     @Test fun httpError_throwsAndLeavesNoFile() =
@@ -125,7 +125,7 @@ class ViewerStreamerTest {
                     tmp.root
                         .listFiles()
                         .orEmpty()
-                        .none { it.name.endsWith(".part") },
+                        .none { it.name.endsWith("~part") },
                 )
             }
         }
