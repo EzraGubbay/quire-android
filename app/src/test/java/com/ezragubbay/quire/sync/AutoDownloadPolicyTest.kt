@@ -69,4 +69,20 @@ class AutoDownloadPolicyTest {
         assertFalse(AutoDownloadPolicy.isOverCap(100, 100))
         assertTrue(AutoDownloadPolicy.isOverCap(101, 100))
     }
+
+    @Test
+    fun shrinkingReplacement_isAllowed_evenWhenAlreadyOverCap() {
+        // used 600 > cap 500; the new copy (50) replaces an old one (100), so it frees space and must not be blocked.
+        val plan =
+            AutoDownloadPolicy.plan(listOf(file("a", 50)), usedBytes = 600, capBytes = 500, credit = mapOf("a" to 100L))
+        assertEquals(listOf("a"), ids(plan.allowed))
+        assertFalse(plan.paused)
+    }
+
+    @Test
+    fun growingFile_isStillBlockedWhenOverCap() {
+        val plan = AutoDownloadPolicy.plan(listOf(file("a", 150)), usedBytes = 600, capBytes = 500, credit = mapOf("a" to 100L))
+        assertEquals(listOf("a"), ids(plan.blocked))
+        assertTrue(plan.paused)
+    }
 }
