@@ -16,9 +16,9 @@ import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 
 /**
@@ -43,19 +43,23 @@ class ShellJourneyTest {
     @get:Rule(order = 1)
     val server = MockWebServerRule(answerSessionCheckOutOfBand = true)
 
-    // The shell is only shown to a paired install.
+    // Serve what the shell fetches by path: the course list (Courses) and recent threads (the Chats tab). A rule
+    // rather than a @Before, because the activity launches with the compose rule, before any @Before runs.
     @get:Rule(order = 2)
+    val routes =
+        object : ExternalResource() {
+            override fun before() {
+                server.serveCourses()
+                server.serveFixture("threads", "chat-threads-recent.json")
+            }
+        }
+
+    // The shell is only shown to a paired install.
+    @get:Rule(order = 3)
     val session = SessionSeedRule(signedIn = true, serverUrl = { server.baseUrl })
 
-    @get:Rule(order = 3)
+    @get:Rule(order = 4)
     val composeRule = createAndroidComposeRule<MainActivity>()
-
-    @Before
-    fun seedCourses() {
-        // Serve what the shell fetches by path: the course list (Courses) and recent threads (the Chats tab).
-        server.serveCourses()
-        server.serveFixture("threads", "chat-threads-recent.json")
-    }
 
     // --- Navigation: un-ignored by QMOB-E2-S2 (#18) ---------------------------------------------
 
