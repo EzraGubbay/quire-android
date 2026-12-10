@@ -2,6 +2,7 @@ package com.ezragubbay.quire.feature.notes
 
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.ezragubbay.quire.core.data.course.FakeBrowseApi
@@ -33,6 +34,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class NoteReaderViewModelTest {
     private lateinit var db: QuireDatabase
+    private val store = ViewModelStore()
     private val api = FakeBrowseApi()
 
     @Before
@@ -48,6 +50,8 @@ class NoteReaderViewModelTest {
 
     @After
     fun tearDown() {
+        // Cancels every viewModelScope (and so the Room collectors) before the database goes away.
+        store.clear()
         db.close()
         Dispatchers.resetMain()
     }
@@ -73,11 +77,13 @@ class NoteReaderViewModelTest {
         ),
     )
 
+    private var created = 0
+
     private fun vm() =
         NoteReaderViewModel(
             SavedStateHandle(mapOf("courseSlug" to "c1", "noteId" to "n1")),
             NoteRepository(db.noteBodyDao(), api),
-        )
+        ).also { store.put("vm${created++}", it) }
 
     private suspend fun NoteReaderViewModel.until(predicate: (NoteReaderUiState) -> Boolean): NoteReaderUiState =
         withTimeout(TIMEOUT_MS) { state.first(predicate) }
