@@ -108,6 +108,16 @@ class OfflineSettingsStoreTest {
     }
 
     @Test
+    fun pinPermissionAsked_defaultsFalse_andSurvivesClearPins() {
+        run {
+            assertEquals(false, store.pinPermissionAsked())
+            store.markPinPermissionAsked()
+            store.clearPins()
+            assertEquals(true, store.pinPermissionAsked())
+        }
+    }
+
+    @Test
     fun clearPins_dropsPinsPausesAndBatches_butKeepsCapAndNotify() =
         run {
             store.addPin("a")

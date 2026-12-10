@@ -100,6 +100,7 @@ private fun DownloadsList(
 ) {
     var confirmRemoveAll by rememberSaveable { mutableStateOf(false) }
     var unpinning by rememberSaveable { mutableStateOf<String?>(null) }
+    val askNotifications = rememberPinWithNotificationPrompt {}
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -123,7 +124,14 @@ private fun DownloadsList(
                             Box(Modifier.weight(1f)) { SectionHeader(group.courseName) }
                             FilterChip(
                                 selected = group.pinned,
-                                onClick = { if (group.pinned) unpinning = group.courseId else onPin(group.courseId) },
+                                onClick = {
+                                    if (group.pinned) {
+                                        unpinning = group.courseId
+                                    } else {
+                                        onPin(group.courseId)
+                                        askNotifications()
+                                    }
+                                },
                                 label = { Text(stringResource(R.string.pin_available_offline)) },
                                 modifier = Modifier.padding(end = 16.dp).testTag("download-pin-${group.courseId}"),
                             )

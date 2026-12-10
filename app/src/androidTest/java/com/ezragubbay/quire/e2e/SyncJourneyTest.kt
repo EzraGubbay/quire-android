@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.e2e
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.assert
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
 import androidx.work.Configuration
 import androidx.work.ListenableWorker
 import androidx.work.WorkManager
@@ -100,6 +102,10 @@ class SyncJourneyTest {
 
     @get:Rule(order = 3)
     val composeRule = createEmptyComposeRule()
+
+    // Android 13+ asks for notifications on the first pin; granted up front so the dialog cannot cover the app.
+    @get:Rule(order = 4)
+    val notifications: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
 
     @Inject lateinit var db: QuireDatabase
 
