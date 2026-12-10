@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.feature.viewer
 
 import com.ezragubbay.quire.core.network.ContentApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -95,10 +96,13 @@ class ViewerStreamer(
                 }
             } catch (_: IOException) {
                 null
+            } catch (e: CancellationException) {
+                // The caller was cancelled after the response landed: the scope discards it, so close it here.
+                late?.closeBodies()
+                throw e
             }
         if (response == null) {
-            late?.body()?.close()
-            late?.errorBody()?.close()
+            late?.closeBodies()
             return@withContext
         }
         if (response.code() != HTTP_OK || response.body() == null) {
@@ -175,6 +179,11 @@ class ViewerStreamer(
             onProgress(read, total)
         }
         if (total != null && read != total) throw IOException("Truncated content")
+    }
+
+    private fun Response<ResponseBody>.closeBodies() {
+        body()?.close()
+        errorBody()?.close()
     }
 
     private companion object {

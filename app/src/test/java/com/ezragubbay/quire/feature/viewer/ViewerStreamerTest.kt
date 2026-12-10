@@ -388,6 +388,27 @@ class ViewerStreamerTest {
             assertTrue(noPartFiles())
         }
 
+    @Test fun cancelledAfterResponseArrived_closesTheLateBody() =
+        runBlocking {
+            val tracked = TrackedBody(v2)
+            primeCache()
+            val s = ViewerStreamer(lateApi(tracked.body), cache, revalidateTimeoutMillis = 30_000L)
+
+            val job = async(start = CoroutineStart.UNDISPATCHED) { s.openPdf() }
+            delay(100) // the fake is now inside its non-cancellable wait
+            job.cancel()
+
+            try {
+                job.await()
+                fail("expected cancellation to propagate")
+            } catch (_: CancellationException) {
+                // expected
+            }
+            assertTrue("a response that lands after the caller cancelled must be closed", tracked.closed)
+            assertArrayEquals(v1, cached().readBytes())
+            assertEquals("\"v1\"", cache.readEtag(cached()))
+        }
+
     @Test fun weakEtag_isStoredVerbatim_andSentBackOnRevalidation() =
         runBlocking {
             val s = streamer()
