@@ -69,6 +69,7 @@ import com.ezragubbay.quire.feature.downloads.UnpinDialog
 import com.ezragubbay.quire.feature.upload.UploadMessage
 import com.ezragubbay.quire.feature.upload.UploadTabFrame
 import com.ezragubbay.quire.feature.upload.rejectionRes
+import com.ezragubbay.quire.feature.upload.uploadLimitMb
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -144,7 +145,12 @@ internal fun CourseContent(
         uploadMessages.collect { message ->
             val text =
                 when (message) {
-                    is UploadMessage.Rejected -> context.getString(rejectionRes(message.reason), message.displayName)
+                    is UploadMessage.Rejected ->
+                        context.getString(
+                            rejectionRes(message.reason),
+                            message.displayName,
+                            uploadLimitMb(message.reason, message.limitBytes),
+                        )
                     is UploadMessage.SavedToDocuments ->
                         context.getString(R.string.upload_saved_to_documents, message.displayName)
                 }

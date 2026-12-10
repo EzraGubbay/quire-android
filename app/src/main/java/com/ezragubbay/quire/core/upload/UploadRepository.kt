@@ -31,6 +31,8 @@ data class UploadItem(
 data class UploadRejected(
     val displayName: String,
     val reason: UploadRejection,
+    /** The cap that was exceeded, for the two too-large reasons; 0 otherwise. */
+    val limitBytes: Long = 0,
 )
 
 data class EnqueueResult(
@@ -93,7 +95,9 @@ class UploadRepository(
                 val toDocuments = mutableListOf<String>()
                 for (uri in uris) {
                     when (val staged = stager.stage(uri, tab)) {
-                        is StageResult.Rejected -> rejections += UploadRejected(staged.displayName, staged.reason)
+                        is StageResult.Rejected ->
+                            rejections +=
+                                UploadRejected(staged.displayName, staged.reason, staged.limitBytes)
                         is StageResult.Staged -> {
                             insertQueued(courseSlug, staged)
                             ids += staged.id

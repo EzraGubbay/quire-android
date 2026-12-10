@@ -120,8 +120,8 @@
     <string name="upload_saved_to_documents">%1$s: PDFs are saved to Documents</string>
     <string name="upload_reject_unsupported">%1$s: only PDF or Markdown files can be uploaded</string>
     <string name="upload_reject_not_pdf">%1$s is not a valid PDF</string>
-    <string name="upload_reject_pdf_large">%1$s is too large (max 100 MB for PDFs)</string>
-    <string name="upload_reject_markdown_large">%1$s is too large (max 2 MB for Markdown)</string>
+    <string name="upload_reject_pdf_large">%1$s is too large (max %2$d MB for PDFs)</string>
+    <string name="upload_reject_markdown_large">%1$s is too large (max %2$d MB for Markdown)</string>
     <string name="upload_reject_not_utf8">%1$s: Markdown must be UTF-8 text</string>
     <string name="upload_reject_empty">%1$s is empty</string>
     <string name="upload_reject_unreadable">Could not read %1$s</string>
