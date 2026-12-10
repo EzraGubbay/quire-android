@@ -21,7 +21,6 @@ import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
-import retrofit2.Response
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -33,6 +32,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import retrofit2.Response
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -304,7 +304,12 @@ class ViewerStreamerTest {
             prime(s)
             server.enqueue(pdf(v2, "\"v2\"").setHeadersDelay(10, TimeUnit.SECONDS))
 
-            val job = async(start = CoroutineStart.UNDISPATCHED) { s.openPdf() }
+            var resumed = false
+            val job =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    s.openPdf()
+                    resumed = true
+                }
             server.takeRequest(5, TimeUnit.SECONDS)
             delay(100)
             job.cancel()
@@ -315,6 +320,7 @@ class ViewerStreamerTest {
             } catch (_: CancellationException) {
                 // expected
             }
+            assertFalse("openPdf() returned instead of propagating the cancellation", resumed)
             assertArrayEquals(v1, cached().readBytes())
             assertEquals("\"v1\"", cache.readEtag(cached()))
             assertTrue(noPartFiles())
@@ -368,5 +374,20 @@ class ViewerStreamerTest {
                 assertArrayEquals(v2, bytes)
                 assertEquals("\"v2\"", cache.readEtag(out))
             }
+        }
+
+    @Test fun weakEtag_isStoredVerbatim_andSentBackOnRevalidation() =
+        runBlocking {
+            val s = streamer()
+            server.enqueue(pdf(v1, "W/\"w1\""))
+            val out = s.openPdf()
+            server.takeRequest()
+            assertEquals("W/\"w1\"", cache.readEtag(out))
+
+            server.enqueue(MockResponse().setResponseCode(304))
+            val again = s.openPdf()
+
+            assertEquals("W/\"w1\"", server.takeRequest().getHeader("If-None-Match"))
+            assertArrayEquals(v1, again.readBytes())
         }
 }
