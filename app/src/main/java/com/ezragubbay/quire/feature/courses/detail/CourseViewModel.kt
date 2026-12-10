@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -238,8 +239,8 @@ class CourseViewModel
 
         private val selection = combine(selectedFilter, fileTypes, fileSort) { f, t, s -> Triple(f, t, s) }
 
-        /** True while picked files are being staged for upload. */
-        private val preparing = MutableStateFlow(false)
+        /** Number of picks being staged for upload; a second pick must not hide the first one's "Preparing". */
+        private val preparing = MutableStateFlow(0)
 
         /** (pinned, cap warning) for this course. */
         private val pinState =
@@ -255,7 +256,7 @@ class CourseViewModel
                 source.observeFiles(slug),
                 source.observeNotes(slug),
                 combine(selection, pinState, uploads.observe(slug), preparing) { sel, pin, up, prep ->
-                    Pair(Triple(sel, pin, up), prep)
+                    Pair(Triple(sel, pin, up), prep > 0)
                 },
             ) { detail, sessions, files, notes, (core, prep) ->
                 val (sel, pin, up) = core
@@ -280,11 +281,11 @@ class CourseViewModel
             uris: List<Uri>,
         ) {
             viewModelScope.launch {
-                preparing.value = true
+                preparing.update { it + 1 }
                 try {
                     uploads.enqueue(slug, tab, uris).messages().forEach { uploadMessages.trySend(it) }
                 } finally {
-                    preparing.value = false
+                    preparing.update { it - 1 }
                 }
             }
         }

@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.core.upload
 
 import android.net.Uri
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -12,6 +13,9 @@ class FakeUploadQueue : UploadQueue {
     val retried = mutableListOf<String>()
     val cancelled = mutableListOf<String>()
     val dismissed = mutableListOf<String>()
+
+    /** Each enqueue waits on the next gate (when any), so a test can hold picks mid-staging. */
+    val enqueueGates = ArrayDeque<CompletableDeferred<Unit>>()
     var clearedAll = 0
     var failClear = false
 
@@ -23,6 +27,7 @@ class FakeUploadQueue : UploadQueue {
         uris: List<Uri>,
     ): EnqueueResult {
         enqueued += Triple(courseSlug, tab, uris)
+        enqueueGates.removeFirstOrNull()?.await()
         return nextResult
     }
 

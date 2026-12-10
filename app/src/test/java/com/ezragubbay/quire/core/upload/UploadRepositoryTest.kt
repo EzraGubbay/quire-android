@@ -6,7 +6,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.database.UploadEntity
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,6 +25,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class UploadRepositoryTest {
@@ -33,6 +39,10 @@ class UploadRepositoryTest {
     private var ids = 0
 
     private val stagingThreads = mutableListOf<String>()
+    private val opened = mutableListOf<Uri>()
+
+    /** Runs on the staging thread before each open; tests block here to hold an enqueue mid-batch. */
+    private var beforeOpen: () -> Unit = {}
 
     private val source =
         object : UriSource {
@@ -40,6 +50,8 @@ class UploadRepositoryTest {
 
             override fun open(uri: Uri): InputStream {
                 stagingThreads += Thread.currentThread().name
+                opened += uri
+                beforeOpen()
                 return ByteArrayInputStream(picked.getValue(uri).second)
             }
         }
@@ -129,7 +141,7 @@ class UploadRepositoryTest {
             val after = db.uploadDao().get("s0")!!
             assertEquals(UploadEntity.QUEUED, after.state)
             assertNull(after.error)
-            assertNull("the same key is POSTed again", after.serverUploadId)
+            assertEquals("the accepted job is polled again, not re-uploaded", "srv", after.serverUploadId)
             assertEquals(listOf("s0"), scheduler.enqueued)
         }
 
@@ -197,6 +209,60 @@ class UploadRepositoryTest {
             assertFalse(paths.root.exists())
         }
 
+    /** Makes the next open block until the returned latch is released; the first latch fires once it is blocked. */
+    private fun holdNextOpen(): Pair<CountDownLatch, CountDownLatch> {
+        val entered = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        beforeOpen = {
+            entered.countDown()
+            assertTrue(gate.await(AWAIT_SECONDS, TimeUnit.SECONDS))
+        }
+        return entered to gate
+    }
+
+    @Test
+    fun clearAllDuringStaging_stopsBeforeTheNextFile() =
+        runBlocking {
+            val r = repo()
+            val second = pick("b.pdf", pdf)
+            val uris = listOf(pick("a.pdf", pdf), second)
+            val (entered, gate) = holdNextOpen()
+            val enqueue = async(Dispatchers.Default) { r.enqueue("c1", UploadTab.FILES, uris) }
+            assertTrue(entered.await(AWAIT_SECONDS, TimeUnit.SECONDS))
+            val clear = async(start = CoroutineStart.UNDISPATCHED) { r.clearAll() }
+
+            gate.countDown()
+            enqueue.await()
+            clear.await()
+
+            assertTrue(db.uploadDao().getAll().isEmpty())
+            assertFalse("the second pick was never opened", second in opened)
+            val leftovers = paths.root.listFiles() ?: emptyArray()
+            assertEquals(0, leftovers.size)
+        }
+
+    @Test
+    fun cancelQueuedBehindStaging_stillAppliesWhenTheCallerIsCancelled() =
+        runBlocking {
+            val r = repo()
+            r.enqueue("c1", UploadTab.FILES, listOf(pick("a.pdf", pdf)))
+            val staged = paths.staged("s0")
+            assertTrue(staged.exists())
+            val (entered, gate) = holdNextOpen()
+            val next = listOf(pick("b.pdf", pdf))
+            val enqueue = async(Dispatchers.Default) { r.enqueue("c1", UploadTab.FILES, next) }
+            assertTrue(entered.await(AWAIT_SECONDS, TimeUnit.SECONDS))
+            val tap = launch(start = CoroutineStart.UNDISPATCHED) { r.cancel("s0") }
+            tap.cancel()
+
+            gate.countDown()
+            tap.join()
+            enqueue.await()
+
+            assertNull(db.uploadDao().get("s0"))
+            assertFalse(staged.exists())
+        }
+
     @Test
     fun observe_filtersByCourse_andHidesDoneRows() =
         runBlocking {
@@ -236,4 +302,8 @@ class UploadRepositoryTest {
             assertFalse(orphan.exists())
             assertTrue("a file with a row survives the sweep", kept.exists())
         }
+
+    private companion object {
+        const val AWAIT_SECONDS = 5L
+    }
 }

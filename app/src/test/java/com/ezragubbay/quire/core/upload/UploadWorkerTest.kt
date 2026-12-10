@@ -35,6 +35,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 import retrofit2.Response
 import java.io.IOException
 
@@ -285,6 +286,39 @@ class UploadWorkerTest {
         }
 
     @Test
+    fun pollNotFound_failsAndForgetsTheServerJob() =
+        runBlocking {
+            seed()
+            val row = db.uploadDao().get("u1")!!
+            db.uploadDao().update(row.copy(serverUploadId = "srv1", state = UploadEntity.PROCESSING))
+            server.enqueue(MockResponse().setResponseCode(404))
+
+            assertEquals(Result.failure(), worker(deps()).doWork())
+
+            val after = db.uploadDao().get("u1")!!
+            assertEquals(UploadEntity.FAILED, after.state)
+            assertEquals("Upload not found on the server", after.error)
+            assertNull(after.serverUploadId)
+            assertFalse(after.serverFailed)
+        }
+
+    @Test
+    fun pollServerErrorsExhausted_keepTheServerJob() =
+        runBlocking {
+            seed()
+            val row = db.uploadDao().get("u1")!!
+            db.uploadDao().update(row.copy(serverUploadId = "srv1", state = UploadEntity.PROCESSING))
+            server.enqueue(MockResponse().setResponseCode(503))
+
+            assertEquals(Result.failure(), worker(deps(), attempt = UploadWorker.MAX_ATTEMPTS - 1).doWork())
+
+            val after = db.uploadDao().get("u1")!!
+            assertEquals(UploadEntity.FAILED, after.state)
+            assertEquals("srv1", after.serverUploadId)
+            assertEquals("no POST was made", 1, server.requestCount)
+        }
+
+    @Test
     fun missingStagedFile_failsWithAClearMessage() =
         runBlocking {
             seed(withFile = false)
@@ -367,7 +401,10 @@ class UploadWorkerTest {
 
             val row = db.uploadDao().get("u1")!!
             assertEquals(UploadEntity.FAILED, row.state)
-            assertEquals("Unexpected error: boom", row.error)
+            assertEquals("Unexpected error", row.error)
+            val logs = ShadowLog.getLogsForTag("QuireUpload")
+            assertEquals(1, logs.size)
+            assertEquals("boom", logs.single().throwable?.message)
         }
 
     @Test

@@ -111,7 +111,8 @@
     <string name="upload_preparing">Preparing\u2026</string>
     <string name="upload_section_title">Uploads</string>
     <string name="upload_state_queued">Waiting for a connection</string>
-    <string name="upload_state_uploading">Uploading %1$d%%</string>
+    <string name="upload_state_uploading">Uploading</string>
+    <string name="upload_progress_percent">%1$d%%</string>
     <string name="upload_state_processing">Processing on the server</string>
     <string name="upload_state_failed">Upload failed</string>
     <string name="upload_retry">Retry</string>

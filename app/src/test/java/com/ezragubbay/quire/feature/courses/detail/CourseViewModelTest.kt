@@ -21,6 +21,7 @@ import com.ezragubbay.quire.core.upload.UploadTarget
 import com.ezragubbay.quire.feature.courses.files.FileSort
 import com.ezragubbay.quire.feature.upload.UploadMessage
 import com.ezragubbay.quire.sync.FakePinController
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -148,6 +149,28 @@ class CourseViewModelTest {
                 ),
                 seen,
             )
+        }
+
+    @Test
+    fun preparing_staysOnUntilEveryPickFinishes() =
+        runTest {
+            val vm = vm()
+            val ui = latest(vm)
+            source.emit()
+            val first = CompletableDeferred<Unit>()
+            val second = CompletableDeferred<Unit>()
+            uploads.enqueueGates += first
+            uploads.enqueueGates += second
+
+            vm.onPicked(UploadTab.FILES, emptyList())
+            vm.onPicked(UploadTab.FILES, emptyList())
+            assertTrue((ui() as CourseUiState.Content).preparingUpload)
+
+            first.complete(Unit)
+            assertTrue("one pick is still staging", (ui() as CourseUiState.Content).preparingUpload)
+
+            second.complete(Unit)
+            assertFalse((ui() as CourseUiState.Content).preparingUpload)
         }
 
     @Test
