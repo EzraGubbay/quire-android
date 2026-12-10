@@ -9,12 +9,16 @@ enum class UploadFormat(
     MARKDOWN("markdown", "text/markdown"),
 }
 
-/** What the server turns the upload into: the `kind` query value. */
+/**
+ * What the server turns the upload into: the `kind` query value. [AUTO] is app-internal: a Notes-tab pick whose kind
+ * the server chooses (`autoKind`); it is never sent as `kind`, and the worker replaces it with the server's answer.
+ */
 enum class UploadTarget(
     val wire: String,
 ) {
     DOCUMENT("document"),
     NOTE("note"),
+    AUTO("auto"),
 }
 
 /** The course tab the file was picked on. */

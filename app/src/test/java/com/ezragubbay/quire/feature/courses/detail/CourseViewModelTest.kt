@@ -125,11 +125,12 @@ class CourseViewModelTest {
                 listOf(
                     upload("d1", UploadTarget.DOCUMENT),
                     upload("n1", UploadTarget.NOTE),
+                    upload("a1", UploadTarget.AUTO),
                 )
 
             val content = ui() as CourseUiState.Content
             assertEquals(listOf("d1"), content.fileUploads.map { it.id })
-            assertEquals(listOf("n1"), content.noteUploads.map { it.id })
+            assertEquals(listOf("n1", "a1"), content.noteUploads.map { it.id })
         }
 
     @Test

@@ -176,6 +176,64 @@ class UploadWorkerTest {
         }
 
     @Test
+    fun autoPdf_sendsAutoKindWithoutKind_andAdoptsTheServersDocument() =
+        runBlocking {
+            seed(target = "auto")
+            server.enqueue(json(jobJson("queued", ""","kind":"document"""")).setResponseCode(202))
+            server.enqueue(json(jobJson("processing")))
+            server.enqueue(json(jobJson("processing")))
+
+            assertEquals(Result.retry(), worker(deps()).doWork())
+
+            val post = server.takeRequest()
+            assertEquals("true", post.requestUrl!!.queryParameter("autoKind"))
+            assertNull(post.requestUrl!!.queryParameter("kind"))
+            assertEquals("document", db.uploadDao().get("u1")!!.target)
+        }
+
+    @Test
+    fun autoMarkdown_adoptsTheServersNote() =
+        runBlocking {
+            seed(name = "w1.md", target = "auto", format = "markdown", bytes = "# hi".toByteArray())
+            server.enqueue(json(fixture("createUpload.202.auto.json")).setResponseCode(202))
+            server.enqueue(json(jobJson("processing")))
+            server.enqueue(json(jobJson("processing")))
+
+            assertEquals(Result.retry(), worker(deps()).doWork())
+
+            val post = server.takeRequest()
+            assertEquals("true", post.requestUrl!!.queryParameter("autoKind"))
+            assertNull(post.requestUrl!!.queryParameter("kind"))
+            assertEquals("text/markdown", post.getHeader("Content-Type"))
+            assertEquals("note", db.uploadDao().get("u1")!!.target)
+        }
+
+    @Test
+    fun autoWithoutAServerKind_staysAuto() =
+        runBlocking {
+            seed(target = "auto")
+            server.enqueue(json(jobJson("queued")).setResponseCode(202))
+            server.enqueue(json(jobJson("processing")))
+            server.enqueue(json(jobJson("processing")))
+
+            assertEquals(Result.retry(), worker(deps()).doWork())
+
+            assertEquals("auto", db.uploadDao().get("u1")!!.target)
+        }
+
+    @Test
+    fun explicitKindRows_sendKindAndNoAutoKind() =
+        runBlocking {
+            seed()
+            server.enqueue(json(fixture("createUpload.202.document.json")).setResponseCode(202))
+            server.enqueue(json(fixture("getUpload.200.done.json")))
+
+            worker(deps()).doWork()
+
+            assertNull(server.takeRequest().requestUrl!!.queryParameter("autoKind"))
+        }
+
+    @Test
     fun serverFailedJob_marksFailedWithTheServerError_keepsTheFile_andFlagsANewKeyRetry() =
         runBlocking {
             seed()
@@ -216,7 +274,8 @@ class UploadWorkerTest {
                     override suspend fun create(
                         courseSlug: String,
                         idempotencyKey: String,
-                        kind: String,
+                        kind: String?,
+                        autoKind: Boolean?,
                         name: String,
                         body: RequestBody,
                     ): Response<UploadJobDto> = throw IOException("connection reset")
@@ -389,7 +448,8 @@ class UploadWorkerTest {
                     override suspend fun create(
                         courseSlug: String,
                         idempotencyKey: String,
-                        kind: String,
+                        kind: String?,
+                        autoKind: Boolean?,
                         name: String,
                         body: RequestBody,
                     ): Response<UploadJobDto> = error("boom")
@@ -417,7 +477,8 @@ class UploadWorkerTest {
                     override suspend fun create(
                         courseSlug: String,
                         idempotencyKey: String,
-                        kind: String,
+                        kind: String?,
+                        autoKind: Boolean?,
                         name: String,
                         body: RequestBody,
                     ): Response<UploadJobDto> {

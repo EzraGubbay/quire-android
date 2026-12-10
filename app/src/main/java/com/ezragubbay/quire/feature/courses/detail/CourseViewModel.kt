@@ -238,7 +238,8 @@ private fun toUiState(
         pinned = bundle.pin.first,
         capWarning = bundle.pin.second,
         fileUploads = bundle.uploads.filter { it.target == UploadTarget.DOCUMENT },
-        noteUploads = bundle.uploads.filter { it.target == UploadTarget.NOTE },
+        // AUTO: picked on the Notes tab, the server has not said yet where it goes.
+        noteUploads = bundle.uploads.filter { it.target == UploadTarget.NOTE || it.target == UploadTarget.AUTO },
         preparingUpload = bundle.preparing,
         downloads = bundle.downloads,
     )
