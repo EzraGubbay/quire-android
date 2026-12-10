@@ -8,14 +8,17 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.Base64
 
@@ -42,10 +45,21 @@ class SessionRepository(
     @Volatile
     private var cachedToken: String? = null
 
-    /** Current identity. [SessionState.SignedOut] until the first disk read; use [current] to await it. */
+    /**
+     * Current identity. [SessionState.SignedOut] until the first disk read; use [current] to await it. A read error
+     * reads as signed out and the read is retried with backoff, so the state follows the store once it recovers.
+     */
     val state: StateFlow<SessionState> =
         dataStore.data
-            .catch { emit(emptyPreferences()) }
+            .retryWhen { cause, attempt ->
+                if (cause is IOException) {
+                    emit(emptyPreferences())
+                    delay(retryDelayMs(attempt))
+                    true
+                } else {
+                    false
+                }
+            }.catch { emit(emptyPreferences()) }
             .map { prefs ->
                 val session = decode(prefs)
                 cachedToken = session?.token
@@ -116,6 +130,13 @@ class SessionRepository(
     }
 
     private companion object {
+        const val READ_RETRY_BASE_MS = 1_000L
+        const val READ_RETRY_MAX_MS = 30_000L
+        const val MAX_BACKOFF_SHIFT = 5L
+
+        fun retryDelayMs(attempt: Long): Long =
+            (READ_RETRY_BASE_MS shl attempt.coerceAtMost(MAX_BACKOFF_SHIFT).toInt()).coerceAtMost(READ_RETRY_MAX_MS)
+
         val BLOB = stringPreferencesKey("session_blob")
     }
 }
