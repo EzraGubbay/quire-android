@@ -90,9 +90,10 @@ class UploadWorkerTest {
     private fun worker(
         deps: UploadDeps,
         attempt: Int = 0,
+        id: String = "u1",
     ) = TestListenableWorkerBuilder<UploadWorker>(context)
         .setWorkerFactory(UploadWorkerFactory(deps))
-        .setInputData(workDataOf(UploadWorker.KEY_UPLOAD_ID to "u1"))
+        .setInputData(workDataOf(UploadWorker.KEY_UPLOAD_ID to id))
         .setRunAttemptCount(attempt)
         .build()
 
@@ -110,11 +111,12 @@ class UploadWorkerTest {
         format: String = "pdf",
         bytes: ByteArray = pdfBytes,
         withFile: Boolean = true,
+        id: String = "u1",
     ) {
-        val file = if (withFile) staged(bytes) else paths.staged("u1")
+        val file = if (withFile) staged(bytes, id) else paths.staged(id)
         db.uploadDao().insert(
             UploadEntity(
-                "u1",
+                id,
                 "c1",
                 target,
                 format,
@@ -307,6 +309,22 @@ class UploadWorkerTest {
 
             assertEquals("u1", server.takeRequest().getHeader("Idempotency-Key"))
             assertEquals("u1", server.takeRequest().getHeader("Idempotency-Key"))
+        }
+
+    @Test
+    fun signedOut_withSeveralQueuedUploads_notifiesOnce() =
+        runBlocking {
+            seed(id = "u1")
+            seed(id = "u2")
+            val deps = deps()
+            repeat(2) { server.enqueue(MockResponse().setResponseCode(401)) }
+
+            assertEquals(Result.failure(), worker(deps, id = "u1").doWork())
+            assertEquals(Result.failure(), worker(deps, id = "u2").doWork())
+
+            assertEquals(UploadEntity.FAILED, db.uploadDao().get("u1")!!.state)
+            assertEquals(UploadEntity.FAILED, db.uploadDao().get("u2")!!.state)
+            assertEquals("one notification for the sign-out, not one per row", 1, outcomes.size)
         }
 
     @Test

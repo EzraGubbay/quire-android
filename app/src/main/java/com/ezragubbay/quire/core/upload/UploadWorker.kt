@@ -25,6 +25,7 @@ import okhttp3.ResponseBody
 import retrofit2.Response
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Everything an [UploadWorker] needs; supplied by [UploadWorkerFactory] (or directly in tests). */
 @Suppress("LongParameterList") // collaborators plus defaulted callbacks and test seams
@@ -42,6 +43,9 @@ class UploadDeps(
     /** Waits between polls of the server job; one run polls once per entry, then yields to a retry. */
     val pollDelaysMillis: List<Long> = DEFAULT_POLL_DELAYS_MILLIS,
 ) {
+    /** Set once a "signed out" failure was reported, so N queued uploads give one notification; cleared on a success. */
+    internal val signedOutReported = AtomicBoolean(false)
+
     companion object {
         val DEFAULT_POLL_DELAYS_MILLIS = listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
     }
@@ -94,6 +98,7 @@ class UploadWorker(
     /** A final failure leaves the row FAILED; a cancelled row is gone, and a retry never gets here. */
     private suspend fun reportFailure() {
         val row = deps.dao.get(uploadId)?.takeIf { it.state == UploadEntity.FAILED } ?: return
+        if (row.error == SIGNED_OUT && !deps.signedOutReported.compareAndSet(false, true)) return
         report(outcome(row, success = false, error = row.error))
     }
 
@@ -242,7 +247,10 @@ class UploadWorker(
                 // Best effort: the list refreshes on the next sync anyway.
             }
         }
-        if (row != null) report(outcome(row, success = true, job = job))
+        if (row != null) {
+            deps.signedOutReported.set(false)
+            report(outcome(row, success = true, job = job))
+        }
         staged?.delete()
         deps.dao.delete(uploadId)
         return if (row == null) Result.failure() else Result.success()
@@ -261,7 +269,7 @@ class UploadWorker(
     ): Result {
         val message = errorBody?.let { serverMessage(it) }
         return when {
-            code == HTTP_UNAUTHORIZED -> fail("Signed out: pair this device again")
+            code == HTTP_UNAUTHORIZED -> fail(SIGNED_OUT)
             code == HTTP_NOT_FOUND && isPost -> fail("Course not found on the server")
             code == HTTP_NOT_FOUND -> {
                 // The poll says the job is gone: forget it, so a retry POSTs the same key again.
@@ -298,6 +306,7 @@ class UploadWorker(
     companion object {
         const val KEY_UPLOAD_ID = "uploadId"
         private const val TAG = "QuireUpload"
+        private const val SIGNED_OUT = "Signed out: pair this device again"
         const val MAX_ATTEMPTS = 5
 
         /** Runs after which an accepted-but-unfinished server job is given up on (about 30 minutes of backoff). */
