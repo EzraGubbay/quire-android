@@ -69,8 +69,8 @@ listed in `docs/e2e/` (one file per epic, `E<n>.md`).
   method)` and `serveResponse(path, method) { MockResponse }`.
   - A route matches the end of the path, with the query string ignored. The longest path wins.
   - `method = null` matches any method. Routes are sticky until replaced.
-  - To replace a route, use the same method key. A `null` route and a `"GET"` route on the same path both match, in
-    unspecified order.
+  - To replace a route, use the same method key. When a `null` route and a `"GET"` route both match a path, the
+    exact-method (`"GET"`) route wins, whatever order they were registered in.
 - Shared helpers in `testing/CourseFixtures.kt`: `serveCourses()`, `serveCourseBundle(slug, files, notes)`,
   `serveCourseNotFound(slug)`.
 - `answerSessionCheckOutOfBand = true` routes the launch `GET /me` (any method) to `me.json`.
@@ -85,10 +85,13 @@ listed in `docs/e2e/` (one file per epic, `E<n>.md`).
 - Background work. Sync and Upload journeys install the WorkManager test driver (`WorkManagerTestInitHelper` with a
   `SynchronousExecutor` and the delegating worker factory). Periodic sync runs only on `setAllConstraintsMet` +
   `setPeriodDelayMet`. A pinned course's auto-download, and an upload, run only on `setAllConstraintsMet`, so nothing
-  fires on a real interval or network event.
+  fires on a real interval or network event. `ReaderJourneyTest` instead initialises the real WorkManager with only
+  the download worker factory (no `SyncWorkerFactory`), so it runs no sync work.
 - Runtime permissions. `POST_NOTIFICATIONS` is requested on the first pin and on the first upload or share. Journeys
   that pin or upload grant it with `GrantPermissionRule` so the system dialog never covers the app. `PushJourneyTest`
   grants it too.
+- `PushJourneyTest` replaces the rule's dispatcher with its own by-path one: the rule's routes, queue and stray-request
+  check never run there (strict mode is effectively off), and an unknown path answers 404.
 
 ## Epic e2e specs and `@Ignore`
 

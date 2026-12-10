@@ -89,10 +89,12 @@ identity) are verified by their own unit/screenshot tests, not by this journey.
 ## Fixtures
 
 `app/src/androidTest/assets/fixtures/` (served by `MockWebServerRule`). The shell itself renders placeholder
-screens and needs no live data; `courses.json` is served by path (`serveCourses()`) so the journey is wired to
-`MockWebServer` per the harness contract and is ready for the data stories (E4) to consume. It is a placeholder shape, to be replaced by
+screens and needs no live data; the course list is served by path (`serveCourses()` serves `courses-list.json`) so
+the journey is wired to `MockWebServer` per the harness contract and is ready for the data stories (E4) to consume. It is a placeholder shape, to be replaced by
 the vendored mobile-v1 contract fixture when network lands (E3/E4) — do not treat its shape as the API contract.
 
 | Fixture | Used by |
 |---|---|
 | `courses.json` | `ShellJourneyTest` setup (Courses list, placeholder). |
+| `courses-list.json` | `serveCourses()`: the course list `ShellJourneyTest` fetches. |
+| `chat-threads-recent.json` | `ShellJourneyTest` route `GET /threads` (the Chats tab's recent threads). |
