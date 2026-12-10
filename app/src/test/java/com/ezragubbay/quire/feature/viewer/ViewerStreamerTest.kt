@@ -8,9 +8,11 @@ import com.ezragubbay.quire.core.network.QuireClientFactory
 import com.ezragubbay.quire.core.network.SessionEvents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody
@@ -35,8 +37,9 @@ import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+
+private const val LATE_MILLIS = 300L
 
 class ViewerStreamerTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -326,54 +329,63 @@ class ViewerStreamerTest {
             assertTrue(noPartFiles())
         }
 
-    @Test fun hit_responseArrivingAsTimeoutFires_isClosed_andKeepsCopy() =
-        runBlocking {
-            var closed = false
-            val source =
-                object : ForwardingSource(Buffer().write(v2)) {
-                    override fun close() {
-                        closed = true
-                        super.close()
-                    }
+    /**
+     * A fake whose call outlives the timeout: it suspends non-cancellably, so the response lands after
+     * `withTimeoutOrNull` has already fired (or after the caller was cancelled).
+     */
+    private fun lateApi(
+        body: ResponseBody,
+        onReturned: () -> Unit = {},
+    ) = object : ContentApi {
+        override suspend fun content(
+            courseSlug: String,
+            fileId: String,
+            format: String,
+            range: String?,
+            ifRange: String?,
+        ): Response<ResponseBody> = error("unused")
+
+        override suspend fun contentIfNoneMatch(
+            courseSlug: String,
+            fileId: String,
+            format: String,
+            ifNoneMatch: String?,
+        ): Response<ResponseBody> {
+            withContext(NonCancellable) { delay(LATE_MILLIS) }
+            onReturned()
+            return Response.success(body, Headers.headersOf("ETag", "\"v2\""))
+        }
+    }
+
+    private class TrackedBody(bytes: ByteArray) {
+        var closed = false
+        private val source =
+            object : ForwardingSource(Buffer().write(bytes)) {
+                override fun close() {
+                    closed = true
+                    super.close()
                 }
-            val body = source.buffer().asResponseBody("application/pdf".toMediaType(), v2.size.toLong())
-            val api =
-                object : ContentApi {
-                    override suspend fun content(
-                        courseSlug: String,
-                        fileId: String,
-                        format: String,
-                        range: String?,
-                        ifRange: String?,
-                    ): Response<ResponseBody> = error("unused")
-
-                    override suspend fun contentIfNoneMatch(
-                        courseSlug: String,
-                        fileId: String,
-                        format: String,
-                        ifNoneMatch: String?,
-                    ): Response<ResponseBody> {
-                        // Blocks without suspending so the timeout fires first, then yields a late response.
-                        CountDownLatch(1).await(300, TimeUnit.MILLISECONDS)
-                        return Response.success(body, Headers.headersOf("ETag", "\"v2\""))
-                    }
-                }
-            val file = cached().also { it.parentFile!!.mkdirs() }
-            file.writeBytes(v1)
-            cache.writeEtag(file, "\"v1\"")
-
-            val out = ViewerStreamer(api, cache, revalidateTimeoutMillis = 50).openPdf()
-
-            // Whether the late 200 is dropped (copy kept) or kept (copy replaced) depends on how the timeout races
-            // the block's return; either way the body must be closed and bytes and validator must stay paired.
-            assertTrue("late response body must be closed", closed)
-            val bytes = out.readBytes()
-            if (bytes.contentEquals(v1)) {
-                assertEquals("\"v1\"", cache.readEtag(out))
-            } else {
-                assertArrayEquals(v2, bytes)
-                assertEquals("\"v2\"", cache.readEtag(out))
             }
+        val body: ResponseBody = source.buffer().asResponseBody("application/pdf".toMediaType(), bytes.size.toLong())
+    }
+
+    private fun primeCache() {
+        val file = cached().also { it.parentFile!!.mkdirs() }
+        file.writeBytes(v1)
+        cache.writeEtag(file, "\"v1\"")
+    }
+
+    @Test fun hit_responseArrivingAfterTimeout_isClosed_andKeepsCopy() =
+        runBlocking {
+            val tracked = TrackedBody(v2)
+            primeCache()
+
+            val out = ViewerStreamer(lateApi(tracked.body), cache, revalidateTimeoutMillis = 50).openPdf()
+
+            assertTrue("late response body must be closed", tracked.closed)
+            assertArrayEquals(v1, out.readBytes())
+            assertEquals("\"v1\"", cache.readEtag(out))
+            assertTrue(noPartFiles())
         }
 
     @Test fun weakEtag_isStoredVerbatim_andSentBackOnRevalidation() =
