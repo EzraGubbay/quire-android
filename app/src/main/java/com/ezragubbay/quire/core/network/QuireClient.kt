@@ -9,13 +9,14 @@ import java.io.IOException
 /** Typed entry point to the mobile API: every call returns an [ApiResult] and never throws. */
 class QuireClient(
     private val api: QuireApi,
+    private val onMe: (MeResponse) -> Unit = {},
 ) : BrowseApi {
     suspend fun pair(
         code: String,
         deviceName: String,
     ): ApiResult<PairResponse> = apiCall { api.pair(PairRequest(code, deviceName)) }
 
-    suspend fun me(): ApiResult<MeResponse> = apiCall { api.me() }
+    suspend fun me(): ApiResult<MeResponse> = apiCall { api.me() }.also { if (it is ApiResult.Success) onMe(it.value) }
 
     suspend fun revokeToken(): ApiResult<Unit> = apiCall { api.revokeToken() }
 

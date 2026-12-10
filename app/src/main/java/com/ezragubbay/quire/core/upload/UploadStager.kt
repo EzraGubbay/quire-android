@@ -70,6 +70,7 @@ sealed interface StageResult {
 class UploadStager(
     private val source: UriSource,
     private val paths: UploadPaths,
+    private val limits: () -> UploadLimits = { UploadLimits.FALLBACK },
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
     fun stage(
@@ -105,7 +106,7 @@ class UploadStager(
         val classified = UploadKind.classify(name, meta.mime, head.copyOf(read), tab)
         if (classified is Classified.Rejected) return StageResult.Rejected(name, classified.reason)
         classified as Classified.Accepted
-        val limit = UploadLimits.maxFor(classified.format)
+        val limit = limits().maxFor(classified.format)
         if (meta.size != null && meta.size > limit) return StageResult.Rejected(name, tooLarge(classified.format))
         val id = newId()
         val file = paths.staged(id)
