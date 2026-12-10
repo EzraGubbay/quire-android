@@ -1,5 +1,8 @@
 package com.ezragubbay.quire.feature.notes
 
+import com.ezragubbay.quire.core.network.NoteDetailDto
+import com.ezragubbay.quire.core.network.QuireJson
+import com.ezragubbay.quire.core.network.VendoredContract
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -214,5 +217,47 @@ class MathDelimitersTest {
             listOf(NoteBlock.Text("Let \$\$f(x) = x^2\$\$. Then"), NoteBlock.Math("\\int_0^1 f = \\tfrac{1}{3}")),
             mathMarkdownBlocks(md),
         )
+    }
+
+    // --- REMARK rule and noteMarkdownBlocks: notes match the web renderer ------------------------------------------
+
+    private fun remark(md: String) = markwonInlineMath(md, InlineDollarRule.REMARK)
+
+    @Test
+    fun remark_paddedInlineMathConverts() {
+        assertEquals("a \$\$x+1\$\$ b", remark("a \$ x+1 \$ b"))
+    }
+
+    @Test
+    fun remark_mathMayBeFollowedByADigit() {
+        assertEquals("\$\$a\$\$2", remark("\$a\$2"))
+    }
+
+    @Test
+    fun remark_currencyIsMathLikeTheWeb_whilePandocKeepsText() {
+        assertEquals("\$\$5 and\$\$10", remark("\$5 and \$10"))
+        assertEquals("\$5 and \$10", markwonInlineMath("\$5 and \$10"))
+    }
+
+    @Test
+    fun remark_codeIsUntouched() {
+        val md = "`\$a\$` and\n```\n\$b\$\n```"
+        assertEquals(md, remark(md))
+    }
+
+    @Test
+    fun remark_existingDisplayDollarsAndListLinesStayInline() {
+        assertEquals("- \$\$z\$\$", remark("- \$\$z\$\$"))
+    }
+
+    @Test
+    fun remark_unclosedDollarStaysText() {
+        assertEquals("costs \$5 only\n\nnext \$x", remark("costs \$5 only\n\nnext \$x"))
+    }
+
+    @Test
+    fun noteBlocks_matchTheRawPipelineForTheVendoredNote() {
+        val note = QuireJson.decodeFromString<NoteDetailDto>(VendoredContract.text("getNote.200.json"))
+        assertEquals(mathMarkdownBlocks(note.markdown), noteMarkdownBlocks(note.bodyNormalized!!))
     }
 }

@@ -49,9 +49,44 @@ private fun promoteDisplayMath(text: String): String =
  * rule) — so currency such as "$5 and $10" stays text. An unclosed `$$` (mid-stream) leaves the rest untouched, so a
  * later `$y$` is not paired with it.
  */
-fun markwonInlineMath(markdown: String): String = outsideCode(markdown, ::rewriteInlineDollars)
+fun markwonInlineMath(
+    markdown: String,
+    rule: InlineDollarRule = InlineDollarRule.PANDOC,
+): String = outsideCode(markdown) { rewriteInlineDollars(it, rule) }
 
-private fun rewriteInlineDollars(text: String): String {
+/** How a single `$` pair is recognised as inline math. */
+enum class InlineDollarRule {
+    /** Pandoc's rule, used for chat answers: currency such as "$5 and $10" stays text. */
+    PANDOC,
+
+    /**
+     * The web renderer's (remark-math) rule, used for notes so they match the desktop: a single `$` opens unless
+     * escaped and closes at the next unescaped single `$` in the paragraph, with no whitespace or digit conditions.
+     * The inner text is trimmed.
+     */
+    REMARK,
+}
+
+/**
+ * Blocks of a note from the server's `bodyNormalized` (contract 1.9.0): display math is already lifted onto its own
+ * lines server-side, so only the inline rewrite is left. [InlineDollarRule.REMARK] matches the web renderer, which
+ * also reads the padded `$ x $` form the server's normalization writes for `\( x \)`.
+ */
+fun noteMarkdownBlocks(normalized: String): List<NoteBlock> =
+    segmentMarkdown(normalized).map { block ->
+        if (block is NoteBlock.Text) {
+            NoteBlock.Text(
+                markwonInlineMath(block.markdown, InlineDollarRule.REMARK),
+            )
+        } else {
+            block
+        }
+    }
+
+private fun rewriteInlineDollars(
+    text: String,
+    rule: InlineDollarRule,
+): String {
     val out = StringBuilder(text.length)
     var i = 0
     while (i < text.length) {
@@ -73,12 +108,13 @@ private fun rewriteInlineDollars(text: String): String {
                 i = end
             }
             c == '$' -> {
-                val close = inlineClose(text, i)
+                val close = inlineClose(text, i, rule)
                 if (close == null) {
                     out.append(c)
                     i++
                 } else {
-                    out.append("$$").append(text, i + 1, close).append("$$")
+                    val inner = text.substring(i + 1, close)
+                    out.append("$$").append(if (rule == InlineDollarRule.REMARK) inner.trim() else inner).append("$$")
                     i = close + 1
                 }
             }
@@ -107,17 +143,27 @@ private fun parenClose(
 private fun inlineClose(
     text: String,
     open: Int,
+    rule: InlineDollarRule,
 ): Int? {
     var close: Int? = null
     var j = open + 1
-    // Opens only before a non-space; the scan stops at the first `$` or at a blank line (end of paragraph).
-    var scanning = text.getOrNull(j)?.isWhitespace() == false
+    val remark = rule == InlineDollarRule.REMARK
+    // PANDOC opens only before a non-space; REMARK opens before anything. The scan stops at the first closing `$`
+    // or at a blank line (end of paragraph); REMARK skips `$$` pairs, which are display math, not a closer.
+    var scanning = remark || text.getOrNull(j)?.isWhitespace() == false
     while (scanning && j < text.length) {
         when {
             text[j] == '\\' -> j += 2
             text.startsWith("\n\n", j) -> scanning = false
+            remark && text.startsWith("$$", j) -> j += 2
             text[j] == '$' -> {
-                if (!text[j - 1].isWhitespace() && text.getOrNull(j + 1)?.isDigit() != true) close = j
+                val closes =
+                    if (remark) {
+                        text.substring(open + 1, j).isNotBlank()
+                    } else {
+                        !text[j - 1].isWhitespace() && text.getOrNull(j + 1)?.isDigit() != true
+                    }
+                if (closes) close = j
                 scanning = false
             }
             else -> j++
