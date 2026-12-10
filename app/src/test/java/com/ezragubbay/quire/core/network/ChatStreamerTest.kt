@@ -1,14 +1,25 @@
 package com.ezragubbay.quire.core.network
 
 import app.cash.turbine.test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
+import okio.ForwardingSource
+import okio.Timeout
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +27,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import retrofit2.Call
+import retrofit2.Callback
+import retrofit2.Response
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ChatStreamerTest {
     private lateinit var server: MockWebServer
@@ -271,6 +287,79 @@ class ChatStreamerTest {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    @Test
+    fun cancelDuringExecute_cancelsTheCall_andClosesTheBodyThatStillArrives() =
+        runBlocking {
+            withTimeout(10_000) {
+                val fake = BlockingApi()
+                val job =
+                    launch(Dispatchers.Default) {
+                        ChatStreamer(fake, FAST).ask("sig", "t1", "q", KEY).collect {}
+                    }
+                assertTrue(withContext(Dispatchers.IO) { fake.entered.await(5, TimeUnit.SECONDS) })
+
+                job.cancel()
+                // The call is cancelled while execute() is still blocked, not only after it returns.
+                while (!fake.cancelled.get()) delay(10)
+                fake.release.countDown()
+                job.join()
+
+                assertTrue("body must be closed", fake.bodyClosed.get())
+            }
+        }
+
+    /** A call whose execute() blocks until released and ignores cancel(), recording both. */
+    private class BlockingApi : ChatStreamApi {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val cancelled = AtomicBoolean(false)
+        val bodyClosed = AtomicBoolean(false)
+
+        private val call =
+            object : Call<ResponseBody> {
+                override fun execute(): Response<ResponseBody> {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    val source =
+                        object : ForwardingSource(Buffer().writeUtf8(fixture("postMessage.200.normal.ndjson"))) {
+                            override fun close() {
+                                bodyClosed.set(true)
+                                super.close()
+                            }
+                        }
+                    val body = source.buffer().asResponseBody("application/x-ndjson".toMediaType(), -1)
+                    return Response.success(body)
+                }
+
+                override fun enqueue(callback: Callback<ResponseBody>) = error("unused")
+
+                override fun isExecuted() = entered.count == 0L
+
+                override fun cancel() = cancelled.set(true)
+
+                override fun isCanceled() = cancelled.get()
+
+                override fun clone(): Call<ResponseBody> = this
+
+                override fun request(): Request = Request.Builder().url("http://localhost/").build()
+
+                override fun timeout(): Timeout = Timeout.NONE
+            }
+
+        override fun ask(
+            courseSlug: String,
+            threadId: String,
+            body: PostMessageRequest,
+            idempotencyKey: String?,
+        ) = call
+
+        override fun retryLast(
+            courseSlug: String,
+            threadId: String,
+            body: PostMessageRetryRequest,
+        ) = call
+    }
 
     private companion object {
         val FAST = listOf(10L, 10L, 10L, 10L)
