@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ezragubbay.quire.MainActivity
 import com.ezragubbay.quire.testing.MockWebServerRule
 import com.ezragubbay.quire.testing.SessionSeedRule
+import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertTrue
@@ -51,10 +52,9 @@ class ShellJourneyTest {
 
     @Before
     fun seedCourses() {
-        // Wire the journey to MockWebServer per the harness contract. The shell renders placeholder
-        // screens and does not read this yet; the data stories (E4) will consume it. Enqueued here so
-        // the journey is hermetic and ready once network lands.
-        server.enqueueFixture("courses-list.json")
+        // Serve what the shell fetches by path: the course list (Courses) and recent threads (the Chats tab).
+        server.serveCourses()
+        server.serveFixture("threads", "chat-threads-recent.json")
     }
 
     // --- Navigation: un-ignored by QMOB-E2-S2 (#18) ---------------------------------------------

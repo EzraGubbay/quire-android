@@ -1,10 +1,15 @@
 package com.ezragubbay.quire.testing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 import java.net.HttpURLConnection
 
 class MockWebServerRuleTest {
@@ -80,6 +85,59 @@ class MockWebServerRuleTest {
         server.awaitServedOrFail("ping")
     }
 
+    @Test
+    fun unmatchedRequest_isAnsweredAtOnce_andFailsTheTestNamingMethodAndPath() {
+        var body = ""
+        val failure =
+            isolated { rule ->
+                val (code, text) = get(rule, "/nope?x=1")
+                assertEquals(500, code)
+                body = text
+            }
+
+        assertTrue("body names the request: $body", body.contains("GET /nope"))
+        assertTrue(failure is AssertionError)
+        assertTrue(failure!!.message!!.contains("GET /nope"))
+        assertFalse(failure.message!!.contains("x=1"))
+    }
+
+    @Test
+    fun emptiedQueue_thenUnmatched() {
+        var second = 0
+        val failure =
+            isolated { rule ->
+                rule.enqueueFixture("harness-ping.json")
+                assertEquals(200, get(rule, "/ping").first)
+                second = get(rule, "/ping").first
+            }
+
+        assertEquals(500, second)
+        assertNotNull(failure)
+        assertTrue(failure!!.message!!.contains("GET /ping"))
+    }
+
+    @Test
+    fun failOnUnmatchedFalse_stillAnswersFast_butDoesNotFail() {
+        var code = 0
+        val failure = isolated(failOnUnmatched = false) { rule -> code = get(rule, "/nope").first }
+
+        assertNull(failure)
+        assertEquals(500, code)
+    }
+
+    /** Runs [body] against a standalone rule and returns what its teardown threw, so that failure can be asserted. */
+    private fun isolated(
+        failOnUnmatched: Boolean = true,
+        body: (MockWebServerRule) -> Unit,
+    ): Throwable? {
+        val rule = MockWebServerRule(failOnUnmatched = failOnUnmatched)
+        val statement =
+            object : Statement() {
+                override fun evaluate() = body(rule)
+            }
+        return runCatching { rule.apply(statement, Description.EMPTY).evaluate() }.exceptionOrNull()
+    }
+
     private fun MockWebServerRule.awaitServedOrFail(path: String) {
         try {
             awaitServed(path, timeoutSeconds = 1)
@@ -89,8 +147,15 @@ class MockWebServerRuleTest {
         }
     }
 
-    private fun get(path: String): Pair<Int, String> {
-        val conn = java.net.URL(server.baseUrl + path.removePrefix("/")).openConnection() as HttpURLConnection
+    private fun get(path: String): Pair<Int, String> = get(server, path)
+
+    private fun get(
+        rule: MockWebServerRule,
+        path: String,
+    ): Pair<Int, String> {
+        val conn = java.net.URL(rule.baseUrl + path.removePrefix("/")).openConnection() as HttpURLConnection
+        // A regression (an unmatched request blocking on the empty queue) times out instead of hanging.
+        conn.readTimeout = READ_TIMEOUT_MS
         return try {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
@@ -98,5 +163,9 @@ class MockWebServerRuleTest {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private companion object {
+        const val READ_TIMEOUT_MS = 2000
     }
 }
