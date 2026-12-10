@@ -24,6 +24,7 @@ data class UploadItem(
     val progressBytes: Long,
     val sizeBytes: Long,
     val error: String?,
+    val courseSlug: String = "",
 ) {
     enum class State { QUEUED, UPLOADING, PROCESSING, FAILED }
 }
@@ -46,6 +47,9 @@ data class EnqueueResult(
 /** What the UI and the session lifecycle need from the upload queue (a seam, so view models test without Room). */
 interface UploadQueue {
     fun observe(courseSlug: String): Flow<List<UploadItem>>
+
+    /** Every pending or failed upload across courses, oldest first. */
+    fun observeAll(): Flow<List<UploadItem>>
 
     suspend fun enqueue(
         courseSlug: String,
@@ -84,6 +88,9 @@ class UploadRepository(
 
     override fun observe(courseSlug: String): Flow<List<UploadItem>> =
         dao.observeForCourse(courseSlug).map { rows -> rows.filter { it.state != UploadEntity.DONE }.map(::toItem) }
+
+    override fun observeAll(): Flow<List<UploadItem>> =
+        dao.observeAll().map { rows -> rows.filter { it.state != UploadEntity.DONE }.map(::toItem) }
 
     override suspend fun enqueue(
         courseSlug: String,
@@ -240,5 +247,6 @@ class UploadRepository(
             progressBytes = row.progressBytes,
             sizeBytes = row.sizeBytes,
             error = row.error,
+            courseSlug = row.courseSlug,
         )
 }
