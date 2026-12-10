@@ -34,6 +34,9 @@ import com.ezragubbay.quire.sync.OfflineSettingsStore
 import com.ezragubbay.quire.sync.SyncWorkerFactory
 import com.ezragubbay.quire.testing.MockWebServerRule
 import com.ezragubbay.quire.testing.SessionSeedRule
+import com.ezragubbay.quire.testing.serveCourseBundle
+import com.ezragubbay.quire.testing.serveCourseNotFound
+import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
@@ -254,10 +257,6 @@ class SyncJourneyTest {
         enqueuePdf() // the auto-download streams the new file's PDF
         runPeriodicSync()
         awaitTag("file-row-$NEW_FILE_ID")
-        // The row shows once the files response is stored, but the pass queues the pinned download only after the
-        // course's last fetch (notes), then moves on to the next course. Let the pass's last request go out first:
-        // by then the download work exists, and its content request cannot be handed a response queued for the pass.
-        server.awaitRequest(LAST_SYNC_REQUEST)
         meetDownloadConstraints(NEW_FILE_ID) // release the constrained one-time download
         awaitDownloaded(NEW_FILE_ID) // finish streaming before the server vanishes
 
@@ -291,38 +290,30 @@ class SyncJourneyTest {
 
     // --- Helpers --------------------------------------------------------------------------------
 
-    /** Enqueues the launch course list for `GET /courses`. */
+    /** Serves the course list by path (`GET /courses`), for the launch fetch and the sync pass alike. */
     private fun enqueueCourses() {
-        server.enqueueFixture("courses-list.json")
+        server.serveCourses()
     }
 
     /**
-     * Enqueues a course's detail bundle in the order the course screen fetches it:
-     * `GET /courses/{course}` then `.../sessions`, `.../files`, `.../notes`.
+     * Serves a course's detail bundle by path (`GET /courses/{course}`, `.../sessions`, `.../files`, `.../notes`),
+     * so it does not matter in which order the course screen asks.
      */
     private fun enqueueCourseDetail() {
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture("course-files.json")
-        server.enqueueFixture("course-notes.json")
+        server.serveCourseBundle()
     }
 
     /**
-     * Enqueues the responses the periodic sync worker refetches, with the files list now carrying the
-     * extra 'Lecture 2' file. The worker refetches the whole list (`GET /courses`), then each course in list
-     * display order (detail, sessions, files, notes); only 'Signals and Systems' has fixtures.
+     * Routes what the periodic sync worker refetches, with the files list now carrying the extra 'Lecture 2' file.
+     * The worker refetches the course list, then every cached course; only 'Signals and Systems' has fixtures, the
+     * other two answer not-found (a failed detail stops that course), so the pass finishes whatever order it
+     * walks them in.
      */
     private fun enqueueSyncBundle() {
-        server.enqueueFixture("courses-list.json")
-        // The worker walks the cached courses in list display order (newest semester, then name): the Spring
-        // course first, then Signals and Systems, then the Hebrew one. Only Signals has fixtures; the others 404
-        // (one response each: a failed detail stops that course) so the worker finishes, not waits on the queue.
-        server.enqueueFixture("error-not-found.json", code = 404)
-        server.enqueueFixture("course-detail.json")
-        server.enqueueFixture("course-sessions.json")
-        server.enqueueFixture("course-files-synced.json")
-        server.enqueueFixture("course-notes.json")
-        server.enqueueFixture("error-not-found.json", code = 404)
+        server.serveCourses()
+        server.serveCourseBundle(files = "course-files-synced.json")
+        server.serveCourseNotFound("intro-to-ml")
+        server.serveCourseNotFound("infi-1")
     }
 
     /** Enqueues the 5-page PDF deck as a full `200` content body (Range/ETag per the contract). */
@@ -344,15 +335,12 @@ class SyncJourneyTest {
     }
 
     /**
-     * Switches the open course to its Files tab and waits for the list, then for the course bundle's notes
-     * request. Call it once, after the course was opened with [enqueueCourseDetail] queued.
+     * Switches the open course to its Files tab and waits for the list. Call it once, after the course was opened
+     * with [enqueueCourseDetail] routed.
      */
     private fun selectFilesTab() {
         composeRule.onNodeWithTag("tab-files").performClick()
         awaitTag("file-list")
-        // The course bundle's last fetch (notes) can still be on its way. Let it go out first, so the sync pass a
-        // case runs next cannot be handed the notes response.
-        server.awaitRequest("/notes")
     }
 
     /**
@@ -380,13 +368,11 @@ class SyncJourneyTest {
      */
     private fun meetDownloadConstraints(fileId: String) {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val info =
-            WorkManager
-                .getInstance(context)
-                .getWorkInfosForUniqueWork(WorkManagerDownloadScheduler.uniqueName(fileId))
-                .get()
-                .firstOrNull()
-        checkNotNull(info) { "No download work was enqueued for $fileId" }
+        val uniqueName = WorkManagerDownloadScheduler.uniqueName(fileId)
+        val works = { WorkManager.getInstance(context).getWorkInfosForUniqueWork(uniqueName).get() }
+        // The sync pass queues the pinned download after storing the new file's row, so wait for the work to exist.
+        composeRule.waitUntil(TIMEOUT_MS) { works().isNotEmpty() }
+        val info = works().first()
         requireNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(info.id)
         composeRule.waitForIdle()
     }
@@ -438,9 +424,6 @@ class SyncJourneyTest {
 
         /** Unique name the app schedules the periodic metadata sync under (QMOB-E7-S1). */
         const val SYNC_UNIQUE_WORK = "quire-sync"
-
-        /** A sync pass's last request: the detail fetch of the last course in list order (see [enqueueSyncBundle]). */
-        const val LAST_SYNC_REQUEST = "/courses/infi-1"
 
         /** The file added on the server between the initial open and the sync (in `course-files-synced.json`). */
         const val NEW_FILE_ID = "b2c3d4e5-6f70-4a81-9b2c-3d4e5f607182"
