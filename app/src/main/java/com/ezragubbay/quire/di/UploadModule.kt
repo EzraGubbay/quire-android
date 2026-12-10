@@ -61,7 +61,15 @@ object UploadModule {
         paths: UploadPaths,
         courses: CourseRepository,
         results: UploadResultNotifier,
-    ) = UploadDeps(dao, api, paths, refresh = { slug -> courses.refreshCourse(slug) }, onSettled = results::post)
+        limits: UploadLimitsStore,
+    ) = UploadDeps(
+        dao,
+        api,
+        paths,
+        refresh = { slug -> courses.refreshCourse(slug) },
+        onSettled = results::post,
+        serverPicksKind = { limits.serverPicksKind.value },
+    )
 
     @Provides
     @Singleton

@@ -36,6 +36,8 @@ class UploadDeps(
     val refresh: suspend (courseSlug: String) -> Unit = {},
     /** Told once when an upload is done or finally failed (not on a retry or a cancel); best effort. */
     val onSettled: suspend (UploadOutcome) -> Unit = {},
+    /** Whether the server still picks the kind (contract 1.10.0+); read at POST time, as the server can be downgraded. */
+    val serverPicksKind: () -> Boolean = { true },
     val clock: () -> Long = System::currentTimeMillis,
     /** Waits between polls of the server job; one run polls once per entry, then yields to a retry. */
     val pollDelaysMillis: List<Long> = DEFAULT_POLL_DELAYS_MILLIS,
@@ -174,11 +176,14 @@ class UploadWorker(
             val sent = MutableStateFlow(0L)
             val reporter = launch { sent.collect { p -> mutate { it.copy(progressBytes = p) } } }
             try {
+                // An AUTO row staged on a 1.10+ server can be sent to an older one: send the explicit kind then.
+                val auto = row.target == UploadTarget.AUTO.wire && deps.serverPicksKind()
+                val kind = if (row.target == UploadTarget.AUTO.wire) explicitKind(row.format) else row.target
                 deps.api.create(
                     row.courseSlug,
                     row.id,
-                    row.target.takeUnless { it == UploadTarget.AUTO.wire },
-                    true.takeIf { row.target == UploadTarget.AUTO.wire },
+                    kind.takeUnless { auto },
+                    true.takeIf { auto },
                     row.displayName,
                     ProgressRequestBody(
                         file,
@@ -319,6 +324,10 @@ private fun serverMessage(body: ResponseBody): String? =
     } catch (_: Exception) {
         null
     }
+
+/** The kind the pre-1.10.0 client rules choose for [format]: a PDF is a document, markdown is a note. */
+private fun explicitKind(format: String): String =
+    if (format == UploadFormat.PDF.wire) UploadTarget.DOCUMENT.wire else UploadTarget.NOTE.wire
 
 /**
  * A row staged as [UploadTarget.AUTO] takes the kind the server reported (`document` or `note`), so the UI places it

@@ -72,13 +72,17 @@ class UploadWorkerTest {
             NetworkOptions(allowCleartextLocal = true),
         )
 
-    private fun deps(api: UploadApi = realApi()) =
+    private fun deps(
+        api: UploadApi = realApi(),
+        serverPicksKind: Boolean = true,
+    ) =
         UploadDeps(
             db.uploadDao(),
             api,
             paths,
             refresh = { refreshed += it },
             onSettled = { outcomes += it },
+            serverPicksKind = { serverPicksKind },
             clock = { 7L },
             pollDelaysMillis = listOf(0L, 0L),
         )
@@ -197,6 +201,34 @@ class UploadWorkerTest {
             assertEquals("true", post.requestUrl!!.queryParameter("autoKind"))
             assertNull(post.requestUrl!!.queryParameter("kind"))
             assertEquals("document", db.uploadDao().get("u1")!!.target)
+        }
+
+    @Test
+    fun autoRow_onAServerThatNoLongerPicksKind_sendsAnExplicitKindByFormat() =
+        runBlocking {
+            seed(target = "auto")
+            server.enqueue(json(fixture("createUpload.202.document.json")).setResponseCode(202))
+            server.enqueue(json(fixture("getUpload.200.done.json")))
+
+            assertEquals(Result.success(), worker(deps(serverPicksKind = false)).doWork())
+
+            val post = server.takeRequest()
+            assertEquals("document", post.requestUrl!!.queryParameter("kind"))
+            assertNull(post.requestUrl!!.queryParameter("autoKind"))
+        }
+
+    @Test
+    fun autoMarkdownRow_onAServerThatNoLongerPicksKind_sendsKindNote() =
+        runBlocking {
+            seed(name = "w1.md", target = "auto", format = "markdown", bytes = "# hi".toByteArray())
+            server.enqueue(json(fixture("createUpload.202.note.json")).setResponseCode(202))
+            server.enqueue(json(fixture("getUpload.200.note.json")))
+
+            assertEquals(Result.success(), worker(deps(serverPicksKind = false)).doWork())
+
+            val post = server.takeRequest()
+            assertEquals("note", post.requestUrl!!.queryParameter("kind"))
+            assertNull(post.requestUrl!!.queryParameter("autoKind"))
         }
 
     @Test
