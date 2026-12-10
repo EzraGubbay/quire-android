@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.download.DownloadState
 import com.ezragubbay.quire.feature.chat.ask.AskAboutDocumentViewModel
+import com.ezragubbay.quire.feature.chat.ask.AskFailure
 import com.ezragubbay.quire.feature.viewer.DownloadIndicator
 import com.ezragubbay.quire.feature.viewer.DownloadToggle
 import com.ezragubbay.quire.feature.viewer.FORMAT_PDF
@@ -121,6 +122,13 @@ fun PdfViewerScreen(
     val onAsk by rememberUpdatedState(onAskAboutDocument)
     LaunchedEffect(askViewModel) {
         askViewModel.requests.collect { onAsk(it.courseSlug, it.threadId, it.documentTitle) }
+    }
+    LaunchedEffect(askViewModel) {
+        askViewModel.failures.collect { failure ->
+            val message =
+                if (failure == AskFailure.Offline) R.string.viewer_ask_failed_offline else R.string.viewer_ask_failed
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
     }
     val scope = rememberCoroutineScope()
     val shareTarget by viewModel.shareTarget.collectAsStateWithLifecycle()

@@ -19,6 +19,9 @@ data class AskRequest(
     val documentTitle: String,
 )
 
+/** Why 'Ask about this document' could not open a chat. */
+enum class AskFailure { Offline, Other }
+
 /** Drives the viewer's 'Ask about this document' action, scoped to the viewed file (the [ViewerRoute]). */
 @HiltViewModel
 class AskAboutDocumentViewModel
@@ -30,6 +33,8 @@ class AskAboutDocumentViewModel
         private val route = savedState.toRoute<ViewerRoute>()
         private val channel = Channel<AskRequest>(Channel.BUFFERED)
         val requests = channel.receiveAsFlow()
+        private val failureChannel = Channel<AskFailure>(Channel.BUFFERED)
+        val failures = failureChannel.receiveAsFlow()
         private var asking = false
 
         fun ask() {
@@ -38,9 +43,15 @@ class AskAboutDocumentViewModel
             viewModelScope.launch {
                 try {
                     val result = source.fileThread(route.courseSlug, route.fileId)
-                    if (result is ApiResult.Success) {
-                        val title = source.cachedTitle(route.courseSlug, route.fileId)
-                        channel.send(AskRequest(route.courseSlug, result.value.id, title ?: result.value.title))
+                    when (result) {
+                        is ApiResult.Success -> {
+                            val title = source.cachedTitle(route.courseSlug, route.fileId)
+                            channel.send(AskRequest(route.courseSlug, result.value.id, title ?: result.value.title))
+                        }
+                        is ApiResult.Failure ->
+                            failureChannel.send(
+                                if (result is ApiResult.Failure.Network) AskFailure.Offline else AskFailure.Other,
+                            )
                     }
                 } finally {
                     asking = false
