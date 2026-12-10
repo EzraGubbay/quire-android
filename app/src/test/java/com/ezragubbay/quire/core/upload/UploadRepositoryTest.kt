@@ -251,6 +251,28 @@ class UploadRepositoryTest {
         }
 
     @Test
+    fun abandonedDuringStaging_schedulesNothing_andRemovesTheStagedFiles() =
+        runBlocking {
+            val r = repo()
+            val second = pick("b.pdf", pdf)
+            val uris = listOf(pick("a.pdf", pdf), second)
+            var abandoned = false
+            val (entered, gate) = holdNextOpen()
+            val enqueue = async(Dispatchers.Default) { r.enqueue("c1", UploadTab.FILES, uris, { abandoned }) }
+            assertTrue(entered.await(AWAIT_SECONDS, TimeUnit.SECONDS))
+
+            abandoned = true
+            gate.countDown()
+            val result = enqueue.await()
+
+            assertTrue(result.enqueuedIds.isEmpty())
+            assertTrue(scheduler.enqueued.isEmpty())
+            assertTrue(db.uploadDao().getAll().isEmpty())
+            assertFalse("the second pick was never opened", second in opened)
+            assertEquals(0, (paths.root.listFiles() ?: emptyArray()).size)
+        }
+
+    @Test
     fun cancelQueuedBehindStaging_stillAppliesWhenTheCallerIsCancelled() =
         runBlocking {
             val r = repo()

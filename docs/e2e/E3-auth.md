@@ -116,5 +116,5 @@ to make a test pass.
 | `error-unauthorized.json` | `error.unauthorized.json` | expired session (`401`) |
 | `error-rate-limited.json` | `error.rate_limited.json` | available for the S3 "rate limited" inline-error case |
 
-`DELETE /auth/token` returns `204` with no body, so the sign-out case enqueues a bare
-`MockResponse().setResponseCode(204)` rather than a fixture.
+`DELETE /auth/token` returns `204` with no body, so the sign-out case serves a bare
+`MockResponse().setResponseCode(204)` from a `DELETE auth/token` route (`serveResponse`) rather than a fixture.

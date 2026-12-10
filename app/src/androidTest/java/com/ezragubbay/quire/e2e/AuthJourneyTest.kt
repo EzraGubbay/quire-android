@@ -22,6 +22,7 @@ import com.ezragubbay.quire.MainActivity
 import com.ezragubbay.quire.testing.MockWebServerRule
 import com.ezragubbay.quire.testing.SessionSeedRule
 import com.ezragubbay.quire.testing.Smoke
+import com.ezragubbay.quire.testing.serveCourses
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import okhttp3.mockwebserver.MockResponse
@@ -37,6 +38,9 @@ import org.junit.runner.RunWith
  * un-ignored by the story that satisfies it. The epic is done when no such Ignore remains here.
  * (This KDoc deliberately avoids the literal annotation text so the release-gate grep only matches
  * real annotations, not this note — the lesson from PR #78/#79.)
+ *
+ * Every response is served by method and path (routes), with no response queue, so the journey does not depend on
+ * the order requests arrive in.
  *
  * The journey finds UI by **test tag only** (the contract in `docs/e2e/E3-auth.md`), never by
  * display text, and runs against [MockWebServerRule] fixtures whose shapes mirror the real
@@ -71,7 +75,7 @@ class AuthJourneyTest {
     val composeRule = createEmptyComposeRule()
 
     @get:Rule(order = 3)
-    val server = MockWebServerRule()
+    val server = MockWebServerRule(answerSessionCheckOutOfBand = true)
 
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -102,8 +106,7 @@ class AuthJourneyTest {
     @Smoke("pair")
     fun enterServerUrlAndCode_pairs_landsOnCourses() {
         // POST /auth/pair → 200 mints a token (shape mirrors pairDevice.200.json), then GET /me validates it.
-        server.enqueueFixture("pair-success.json")
-        server.enqueueFixture("me.json")
+        servePairing()
 
         launch()
         pair()
@@ -112,7 +115,7 @@ class AuthJourneyTest {
         composeRule.onNodeWithTag("app-root").assertIsDisplayed()
         composeRule.onNodeWithTag("screen-courses").assertIsDisplayed()
 
-        val request = server.takeRequest()
+        val request = server.awaitRequest("/auth/pair")
         assertTrue("Pair must POST the entered code to /auth/pair", request.path!!.endsWith("/auth/pair"))
         assertTrue("Pair must be a POST", request.method == "POST")
     }
@@ -120,14 +123,12 @@ class AuthJourneyTest {
     // un-ignored by QMOB-E3-S3 (#26)
     @Test
     fun relaunch_afterPairing_staysSignedIn() {
-        server.enqueueFixture("pair-success.json")
-        server.enqueueFixture("me.json")
+        servePairing()
         launch()
         pair()
         composeRule.onNodeWithTag("screen-courses").assertIsDisplayed()
 
-        // On relaunch the app validates the restored session (GET /me → 200).
-        server.enqueueFixture("me.json")
+        // On relaunch the app validates the restored session (GET /me → 200, the sticky `me` route).
         relaunch()
         composeRule.waitForIdle()
 
@@ -140,7 +141,7 @@ class AuthJourneyTest {
     @Test
     fun invalidOrExpiredCode_showsError_staysOnPair() {
         // POST /auth/pair → 400 invalid_request (shape mirrors error.invalid_request.json).
-        server.enqueueFixture("error-invalid-code.json", code = 400)
+        server.serveFixture("auth/pair", "error-invalid-code.json", code = 400, method = "POST")
 
         launch()
         pair()
@@ -170,8 +171,8 @@ class AuthJourneyTest {
     // un-ignored by QMOB-E3-S5 (#28)
     @Test
     fun signOut_fromSettings_returnsToPair_andClearsToken() {
-        server.enqueueFixture("pair-success.json")
-        server.enqueueFixture("me.json")
+        servePairing()
+        server.serveResponse("auth/token", method = "DELETE") { MockResponse().setResponseCode(204) }
         launch()
         pair()
         composeRule.onNodeWithTag("screen-courses").assertIsDisplayed()
@@ -179,7 +180,6 @@ class AuthJourneyTest {
         // Settings → Account → Sign out calls DELETE /auth/token (204, no body).
         composeRule.onNodeWithTag("action-settings").performClick()
         composeRule.onNodeWithTag("settings-account").assertIsDisplayed()
-        server.server.enqueue(MockResponse().setResponseCode(204))
         // Settings scrolls and Sign out sits below the fold on the CI emulator: scroll it into view or the
         // click lands off-screen and is a silent no-op.
         composeRule.onNodeWithTag("action-sign-out").performScrollTo().performClick()
@@ -200,14 +200,15 @@ class AuthJourneyTest {
     // un-ignored by QMOB-E3-S5 (#28)
     @Test
     fun expiredSession_onRelaunch_returnsToPairWithMessage() {
-        server.enqueueFixture("pair-success.json")
-        server.enqueueFixture("me.json")
+        servePairing()
         launch()
         pair()
         composeRule.onNodeWithTag("screen-courses").assertIsDisplayed()
 
         // The stored token is revoked server-side: the next authenticated call 401s.
-        server.enqueueFixture("error-unauthorized.json", code = 401)
+        // `me` replaces the out-of-band route, so it keeps the same any-method key.
+        server.serveFixture("me", "error-unauthorized.json", code = 401, method = null)
+        server.serveFixture("courses", "error-unauthorized.json", code = 401)
         relaunch()
         composeRule.waitForIdle()
 
@@ -222,6 +223,12 @@ class AuthJourneyTest {
     }
 
     // --- Helpers --------------------------------------------------------------------------------
+
+    /** Routes for a successful pairing; Courses fetches its list once pairing lands there. */
+    private fun servePairing() {
+        server.serveFixture("auth/pair", "pair-success.json", method = "POST")
+        server.serveCourses()
+    }
 
     /** Launches [MainActivity], optionally delivering a `quire://pair` [deepLink] as the view intent. */
     private fun launch(deepLink: String? = null) {

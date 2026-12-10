@@ -27,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.util.UUID
 
@@ -97,11 +98,24 @@ class ChatJourneyTest {
     @get:Rule(order = 1)
     val server = MockWebServerRule(answerSessionCheckOutOfBand = true)
 
-    // The chat surface is only reachable from a paired (signed-in) install.
+    // Thread lists are served by path, however often the app asks (a return to the list refetches), so the strict
+    // server never sees an unrouted `GET threads`. The course route is more specific, so it is not shadowed by the
+    // recent-threads route (which any `.../threads` path would match). A rule rather than a @Before: see ShellJourneyTest.
     @get:Rule(order = 2)
+    val routes =
+        object : ExternalResource() {
+            override fun before() {
+                server.serveFixture("threads", CHAT_THREADS_RECENT) // GET /threads
+                // GET /courses/{course}/threads
+                server.serveFixture("courses/$COURSE_SLUG/threads", CHAT_THREADS_COURSE)
+            }
+        }
+
+    // The chat surface is only reachable from a paired (signed-in) install.
+    @get:Rule(order = 3)
     val session = SessionSeedRule(signedIn = true, serverUrl = { server.baseUrl })
 
-    @get:Rule(order = 3)
+    @get:Rule(order = 4)
     val composeRule = createEmptyComposeRule()
 
     private var scenario: ActivityScenario<MainActivity>? = null
@@ -116,7 +130,6 @@ class ChatJourneyTest {
     @Test
     fun chatsTab_listsRecentThreads() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT) // GET /threads
         launch()
         openChatsTab()
 
@@ -131,7 +144,6 @@ class ChatJourneyTest {
     fun courseScreen_askEntryPoint_opensThatCoursesThreads() {
         enqueueCourses()
         enqueueCourseDetail()
-        server.enqueueFixture(CHAT_THREADS_COURSE) // GET /courses/{course}/threads
         launch()
         openSignalsCourse()
 
@@ -144,7 +156,6 @@ class ChatJourneyTest {
     @Test
     fun chatsTab_newThread_opensEmptyConversation() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_THREAD_CREATED, code = 201) // POST /courses/{course}/threads
         server.enqueueFixture(CHAT_MESSAGES_EMPTY) // GET .../messages for the fresh thread
         launch()
@@ -161,7 +172,6 @@ class ChatJourneyTest {
     @Test
     fun chatsTab_offline_showsCachedListWithBanner() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT) // one success populates the Room cache
         launch()
         openChatsTab()
         awaitTag("thread-list")
@@ -217,7 +227,6 @@ class ChatJourneyTest {
     @Test
     fun conversation_rendersMarkdownAndMath() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
         server.enqueueNdjsonFixture(CHAT_STREAM_MARKDOWN) // answer with a heading, list, code and block math
         launch()
@@ -276,7 +285,6 @@ class ChatJourneyTest {
     @Test
     fun stream_errorMidStream_keepsPartial_showsRetry_retrySucceeds() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
         server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_MIDSTREAM) // delta then a retryable provider `error`
         launch()
@@ -310,7 +318,6 @@ class ChatJourneyTest {
     @Test
     fun stream_inFlight429_backsOffWithSameKey_thenStreams() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
         server.enqueueFixture(ERROR_BUSY, code = 429)
         server.enqueueNdjsonFixture(CHAT_STREAM_NORMAL)
@@ -335,7 +342,6 @@ class ChatJourneyTest {
     @Test
     fun stream_retryAfterDrop_replayedAnswer_settles_noDuplicateUserBubble() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
         server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_MIDSTREAM)
         launch()
@@ -360,7 +366,6 @@ class ChatJourneyTest {
     @Test
     fun stream_budgetReached_showsError_withoutRetry() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
         // Budget reached: a valid `code` (`rate_limited`) with `kind:"budget"` marking it terminal.
         server.enqueueNdjsonFixture(CHAT_STREAM_ERROR_BUDGET)
@@ -382,7 +387,6 @@ class ChatJourneyTest {
     @Test
     fun preStream_aiUnavailable_showsError() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
         server.enqueueFixture(ERROR_AI_UNAVAILABLE, code = 503) // 503 before the stream begins
         launch()
@@ -403,7 +407,6 @@ class ChatJourneyTest {
     @Test
     fun history_failedAnswer_showsError_retrySucceeds() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_HISTORY_FAILED)
         launch()
         openChatsTab()
@@ -428,7 +431,6 @@ class ChatJourneyTest {
     @Test
     fun conversation_offline_disablesComposer_showsBanner() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_HISTORY)
         // Reachability is probed on failure, not on a timer: with the server gone but the device still
         // online, the failed send is the signal; the `/me` probe then fails and the VM goes offline.
@@ -472,7 +474,6 @@ class ChatJourneyTest {
     @Test
     fun threadList_documentThread_carriesDocumentBadge() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT) // includes a document-scoped thread
         launch()
         openChatsTab()
         awaitTag("thread-list")
@@ -503,7 +504,6 @@ class ChatJourneyTest {
      */
     private fun openThreadReadyToSend() {
         enqueueCourses()
-        server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_EMPTY)
         server.enqueueNdjsonFixture(CHAT_STREAM_NORMAL)
         launch()

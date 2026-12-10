@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.ezragubbay.quire.core.data.note.NoteLink
+import com.ezragubbay.quire.core.markdown.buildMarkwon
 import com.ezragubbay.quire.core.network.NoteDetailDto
 import com.ezragubbay.quire.core.network.QuireJson
 import com.ezragubbay.quire.core.network.VendoredContract

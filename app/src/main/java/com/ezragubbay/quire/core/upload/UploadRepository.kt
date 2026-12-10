@@ -51,10 +51,16 @@ interface UploadQueue {
     /** Every pending or failed upload across courses, oldest first. */
     fun observeAll(): Flow<List<UploadItem>>
 
+    /**
+     * Stages [uris] and queues them. [abandoned] is polled on the staging thread: once it returns true no further file
+     * is staged or scheduled (a staged-but-unscheduled copy is removed), so a caller that gave up on the attempt does
+     * not leave uploads running. Files queued before it flipped are in the result, for the caller to cancel.
+     */
     suspend fun enqueue(
         courseSlug: String,
         tab: UploadTab,
         uris: List<Uri>,
+        abandoned: () -> Boolean = { false },
     ): EnqueueResult
 
     suspend fun retry(id: String)
@@ -96,6 +102,7 @@ class UploadRepository(
         courseSlug: String,
         tab: UploadTab,
         uris: List<Uri>,
+        abandoned: () -> Boolean,
     ): EnqueueResult =
         // Not cancellable: leaving the screen mid-pick must not strand a staged file without a row.
         withContext(io + NonCancellable) {
@@ -106,13 +113,14 @@ class UploadRepository(
                 val rejections = mutableListOf<UploadRejected>()
                 val toDocuments = mutableListOf<String>()
                 for (uri in uris) {
-                    if (generation.get() != gen) break // sign-out: do not stage the rest of the pick
+                    // sign-out or an abandoned attempt: do not stage the rest of the pick
+                    if (generation.get() != gen || abandoned()) break
                     when (val staged = stager.stage(uri, tab)) {
                         is StageResult.Rejected ->
                             rejections +=
                                 UploadRejected(staged.displayName, staged.reason, staged.limitBytes)
                         is StageResult.Staged -> {
-                            if (generation.get() != gen) {
+                            if (generation.get() != gen || abandoned()) {
                                 staged.file.delete()
                                 return@withLock EnqueueResult(ids, rejections, toDocuments)
                             }

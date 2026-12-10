@@ -11,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +49,16 @@ class NotificationPromptStore(
         dataStore.edit { it[REQUESTED] = true }
     }
 
+    /** Whether an upload already asked for the notification permission (per install, kept across sign-out). */
+    suspend fun uploadPermissionAsked(): Boolean =
+        dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[UPLOAD_PERMISSION_ASKED] == true
+
+    suspend fun markUploadPermissionAsked() {
+        dataStore.edit { it[UPLOAD_PERMISSION_ASKED] = true }
+    }
+
     /** Allow or Not now: never show the card again. */
     suspend fun markAnswered() {
         dataStore.edit {
@@ -60,5 +71,6 @@ class NotificationPromptStore(
         val PENDING = booleanPreferencesKey("push_prompt_pending")
         val ASKED = booleanPreferencesKey("push_prompt_asked")
         val REQUESTED = booleanPreferencesKey("push_permission_requested")
+        val UPLOAD_PERMISSION_ASKED = booleanPreferencesKey("upload_permission_asked")
     }
 }
