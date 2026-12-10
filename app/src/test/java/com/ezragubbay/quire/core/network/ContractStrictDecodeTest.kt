@@ -49,6 +49,7 @@ class ContractStrictDecodeTest {
         mapOf(
             "createThread.201.json" to exact<ThreadDto>("createThread.201.json"),
             "createThread.request.json" to request<CreateThreadRequest>("createThread.request.json"),
+            "createUpload.202.auto.json" to exact<UploadJobDto>("createUpload.202.auto.json"),
             "createUpload.202.document.json" to exact<UploadJobDto>("createUpload.202.document.json"),
             "createUpload.202.note.json" to exact<UploadJobDto>("createUpload.202.note.json"),
             "getUpload.200.done.json" to exact<UploadJobDto>("getUpload.200.done.json"),
