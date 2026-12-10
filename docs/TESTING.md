@@ -17,6 +17,9 @@ written first (see `AGENTS.md`).
   scope on `StandardTestDispatcher(testScheduler)`), never on `Dispatchers.IO`/`Default`.
 - Never wait unbounded (`runBlocking { flow.first { ... } }`). Use `runTest(timeout = 30.seconds)` so a lost emission
   fails fast with a coroutine dump instead of hanging CI (#180, #139).
+- Exception: a test that blocks its thread on `MockWebServer.takeRequest` against a real-time debounce may keep the
+  store on a real dispatcher (a store on the test scheduler would deadlock), but still runs in
+  `runTest(timeout = ...)`.
 - Robolectric runs a plain `android.app.Application` (`robolectric.properties`). A test that needs the real app opts in
   with `@Config(application = QuireApplication::class)`.
 

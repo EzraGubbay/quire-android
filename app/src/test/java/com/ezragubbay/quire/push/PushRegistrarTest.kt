@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 class PushRegistrarTest {
     @get:Rule
@@ -307,9 +309,9 @@ class PushRegistrarTest {
 
     @Test
     fun staleMark_isPersisted_soANewProcessDeletesBeforeRegistering() =
-        runBlocking {
+        runTest(timeout = 30.seconds) {
             val store =
-                PreferenceDataStoreFactory.create(scope = scope) {
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
                     tmp.newFile("push.preferences_pb").also { it.delete() }
                 }
             DataStoreStaleTokenFlag(store).set(true)
