@@ -50,6 +50,7 @@ import io.noties.markwon.LinkResolverDef
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonConfiguration
 import io.noties.markwon.ext.latex.JLatexMathPlugin
+import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 
 const val NOTE_READER_TAG = "screen-note-reader"
@@ -241,6 +242,7 @@ internal fun buildMarkwon(
     Markwon
         .builder(context)
         .usePlugin(MarkwonInlineParserPlugin.create())
+        .usePlugin(TablePlugin.create(context))
         .apply { if (onLink != null) usePlugin(WikiLinkPlugin(onLink)) }
         .usePlugin(
             JLatexMathPlugin.create(textPx) { builder ->
