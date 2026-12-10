@@ -269,7 +269,7 @@
     <string name="settings_push_unavailable">Push notifications are unavailable in this build</string>
     <string name="settings_push_send_test">Send test notification</string>
     <string name="settings_push_test_sending">Sending…</string>
-    <string name="settings_push_test_sent">Sent</string>
+    <string name="settings_push_test_sent">Sent \u2014 check the Silent section of your notifications</string>
     <string name="settings_push_test_reregistered">This device\'s registration was renewed. Try another test in a moment.</string>
     <string name="settings_push_test_try_later">Couldn\'t send, try again later</string>
     <string name="settings_push_test_server_not_set_up">Push is not set up on this server</string>
