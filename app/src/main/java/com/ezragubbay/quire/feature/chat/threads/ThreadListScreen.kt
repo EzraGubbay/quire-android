@@ -65,6 +65,7 @@ fun ThreadListScreen(
             when (event) {
                 is ThreadsEvent.OpenConversation -> onOpenThread(event.courseSlug, event.threadId)
                 ThreadsEvent.CreateFailed -> snackbar.showSnackbar(createFailed)
+                is ThreadsEvent.Deleted, ThreadsEvent.DeleteFailed -> Unit // the swipe UI arrives in the next commit
             }
         }
     }
