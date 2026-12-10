@@ -52,10 +52,9 @@ listed in `docs/e2e/` (one file per epic, `E<n>.md`).
 
 ## Instrumented harness
 
-- `QuireTestRunner` is the `testInstrumentationRunner` (Hilt test application hook lands with E3-S1).
-- `MockWebServerRule` starts a `MockWebServer` per test; `enqueueFixture("name.json", code = 200)` serves
-  `app/src/androidTest/assets/fixtures/name.json`; `baseUrl` is what the app under test should call; `takeRequest()`
-  returns recorded requests.
+- `QuireTestRunner` is the `testInstrumentationRunner`; it runs the suite in `HiltTestApplication`.
+- `MockWebServerRule` starts a `MockWebServer` per test and serves fixtures from
+  `app/src/androidTest/assets/fixtures/`; `baseUrl` is what the app under test should call. See the next section.
 - Animations are disabled through `testOptions { animationsDisabled = true }`.
 - Every test runs in its own process under AndroidX Test Orchestrator with `clearPackageData`, so the app's storage
   (Room, DataStore, WorkManager, cache and files dirs) is wiped after each test. A test must set up all the state it
@@ -64,6 +63,33 @@ listed in `docs/e2e/` (one file per epic, `E<n>.md`).
 - Contract-shaped fixtures for network unit tests live in `app/src/test/resources/contract/mobile-v1/` (vendored; never
   hand-edit; refresh with `scripts/sync-contract.sh <quire-ref>`).
 
+## Mock server: routes first, queue for sequence
+
+- Routes answer by method and path, however often and in whatever order the app asks: `serveFixture(path, name, code,
+  method)` and `serveResponse(path, method) { MockResponse }`.
+  - A route matches the end of the path, with the query string ignored. The longest path wins.
+  - `method = null` matches any method. Routes are sticky until replaced.
+  - To replace a route, use the same method key. A `null` route and a `"GET"` route on the same path both match, in
+    unspecified order.
+- Shared helpers in `testing/CourseFixtures.kt`: `serveCourses()`, `serveCourseBundle(slug, files, notes)`,
+  `serveCourseNotFound(slug)`.
+- `answerSessionCheckOutOfBand = true` routes the launch `GET /me` (any method) to `me.json`.
+- The queue (`enqueueFixture`, `enqueueNdjsonFixture`, `enqueuePdfFixture`, `enqueuePdfRange`, `enqueueNotModified`)
+  is only for responses whose order matters: content 200/304/206, chat streams, upload POST and poll. Enqueue before
+  you trigger the request.
+- Unmatched requests (no route, empty queue) are answered 500 at once, and the test fails at teardown listing each
+  `METHOD /path`. `failOnUnmatched = false` is the documented, commented escape hatch for background noise the journey
+  cannot control.
+- Assertions: `awaitRequest(pathSuffix)` for a specific request, `awaitServed(path, times)` before swapping a route,
+  and `takeRequest()` only where order is the point.
+- Background work. Sync and Upload journeys install the WorkManager test driver (`WorkManagerTestInitHelper` with a
+  `SynchronousExecutor` and the delegating worker factory). Periodic sync runs only on `setAllConstraintsMet` +
+  `setPeriodDelayMet`. A pinned course's auto-download, and an upload, run only on `setAllConstraintsMet`, so nothing
+  fires on a real interval or network event.
+- Runtime permissions. `POST_NOTIFICATIONS` is requested on the first pin and on the first upload or share. Journeys
+  that pin or upload grant it with `GrantPermissionRule` so the system dialog never covers the app. `PushJourneyTest`
+  grants it too.
+
 ## Epic e2e specs and `@Ignore`
 
 An epic's e2e journey is written before its stories as instrumented tests marked `@Ignore("QMOB-E<n>")`. A story
@@ -71,7 +97,9 @@ removes the `@Ignore` from the cases it satisfies. A PR into `main` fails while 
 
 ## Running
 
-- Local: start an API 34 emulator (or device), then `./gradlew connectedDebugAndroidTest`.
+- Local: start an API 34 emulator (or device), then `./gradlew connectedDebugAndroidTest`. Without one, compile with
+  `./gradlew compileDebugAndroidTestKotlin` and dispatch the CI run:
+  `gh workflow run CI --ref <branch> -f run_e2e=true`.
 - CI: the `e2e` job runs the same command on an emulator; required for `main`, also on pushes to `dev-rc` and by
   `workflow_dispatch` (input `run_e2e`).
 - Reports: `app/build/reports/androidTests/connected/`.

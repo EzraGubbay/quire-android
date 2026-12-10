@@ -1,5 +1,6 @@
 package com.ezragubbay.quire.testing
 
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -8,6 +9,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.rules.ExternalResource
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -17,8 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Responses come from two places. Requests whose method and path match a route ([serveFixture],
  * [serveResponse]) are answered by that route, however often and in whatever order they arrive. Every other request
- * takes the head of the response queue (the `enqueue*` helpers), blocking until one is queued, exactly as a plain
- * [QueueDispatcher] does. Use routes for requests whose arrival order the app decides (course list and bundle,
+ * takes the head of the response queue (the `enqueue*` helpers); if the queue is empty it is answered 500 at once and
+ * the test fails at teardown naming it, so tests must enqueue before they trigger the request. Use routes for requests whose arrival order the app decides (course list and bundle,
  * the session check) and the queue for what needs sequence (content 200/304/404, chat, upload, pairing).
  */
 class MockWebServerRule(
@@ -29,10 +31,18 @@ class MockWebServerRule(
      * Installed as a route (any method), so a test can replace it with [serveResponse].
      */
     private val answerSessionCheckOutOfBand: Boolean = false,
+    /**
+     * Fail the test at teardown when a request had no route and no queued response (it is answered 500 either way).
+     * An escape hatch for background noise a journey cannot control: set it to false only with a comment naming the
+     * stray request.
+     */
+    private val failOnUnmatched: Boolean = true,
 ) : ExternalResource() {
     val server = MockWebServer()
 
     private val routes = ConcurrentHashMap<RouteKey, Route>()
+
+    private val unmatched = ConcurrentLinkedQueue<String>()
 
     val baseUrl: String get() = server.url("/").toString()
 
@@ -43,7 +53,14 @@ class MockWebServerRule(
     }
 
     override fun after() {
+        val strays = unmatched.toList()
         server.shutdown()
+        if (failOnUnmatched && strays.isNotEmpty()) {
+            throw AssertionError(
+                "MockWebServerRule: ${strays.size} request(s) had no route and no queued response (answered 500): " +
+                    strays.distinct().joinToString(", "),
+            )
+        }
     }
 
     /**
@@ -242,12 +259,27 @@ class MockWebServerRule(
                     }.maxByOrNull { it.key.path.length }
                     ?.value
             return if (route == null) {
-                super.dispatch(request)
+                responseQueue.poll() ?: unmatchedResponse(request)
             } else {
                 route.served.incrementAndGet()
                 route.factory()
             }
         }
+    }
+
+    /** Answers a request nothing can serve at once (a blocked read would hang the test) and records it for teardown. */
+    private fun unmatchedResponse(request: RecordedRequest): MockResponse {
+        val line = "${request.method} ${request.requestUrl?.encodedPath}"
+        unmatched.add(line)
+        Log.e(TAG, "no route or queued response for $line")
+        // 500, not 404/401: a 401 signs the app out and a 404 on a course detail drops its pins and downloads, either
+        // of which would hide the real failure behind a side effect. A 5xx is a transient error everywhere in the app.
+        return MockResponse()
+            .setResponseCode(500)
+            .setHeader("Content-Type", "application/json")
+            .setBody(
+                """{"error":{"code":"unmatched_request","message":"MockWebServerRule: no route or queued response for $line"}}""",
+            )
     }
 
     private fun readFixture(name: String): String =
@@ -269,5 +301,6 @@ class MockWebServerRule(
         /** Small HTTP chunk size so an NDJSON body is split across reads (delta events arrive separately). */
         const val CHUNK_BYTES = 16
         const val POLL_MILLIS = 25L
+        const val TAG = "MockWebServerRule"
     }
 }
