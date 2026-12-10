@@ -41,6 +41,8 @@ private class FakeThreadsApi : ChatApi {
     var recent: ApiResult<List<ThreadDto>> = ApiResult.Success(emptyList())
     var course: ApiResult<List<ThreadDto>> = ApiResult.Success(emptyList())
     var created: ApiResult<ThreadDto> = ApiResult.Success(thread("new"))
+    var deleted: ApiResult<Unit> = ApiResult.Success(Unit)
+    val deleteCalls = mutableListOf<Pair<String, String>>()
     var recentCalls = 0
 
     override suspend fun recentThreads(limit: Int?): ApiResult<List<ThreadDto>> {
@@ -59,10 +61,18 @@ private class FakeThreadsApi : ChatApi {
         documentId: String?,
     ) = created
 
+    override suspend fun fileThread(
+        slug: String,
+        fileId: String,
+    ): ApiResult<ThreadDto> = error("unused")
+
     override suspend fun deleteThread(
         slug: String,
         threadId: String,
-    ): ApiResult<Unit> = ApiResult.Success(Unit)
+    ): ApiResult<Unit> {
+        deleteCalls += slug to threadId
+        return deleted
+    }
 
     override suspend fun messages(
         slug: String,
@@ -228,5 +238,51 @@ class ThreadRepositoryTest {
             api.recent = ApiResult.Success(listOf(thread("a", "alg")))
             repo.refreshRecent()
             assertEquals("alg", repo.defaultCourseSlug())
+        }
+
+    private suspend fun cachedIds(slug: String) =
+        db
+            .threadDao()
+            .observeCourse(slug)
+            .first()
+            .map { it.id }
+
+    @Test
+    fun deleteThreadRemovesTheCachedRowOnSuccess() =
+        runBlocking {
+            api.recent = ApiResult.Success(listOf(thread("a"), thread("b")))
+            repo.refreshRecent()
+
+            val result = repo.deleteThread("sig", "a")
+
+            assertTrue(result is ApiResult.Success)
+            assertEquals(listOf("b"), cachedIds("sig"))
+            assertEquals(listOf("sig" to "a"), api.deleteCalls)
+        }
+
+    @Test
+    fun deleteThreadTreatsNotFoundAsDeleted() =
+        runBlocking {
+            api.recent = ApiResult.Success(listOf(thread("a")))
+            repo.refreshRecent()
+            api.deleted = ApiResult.Failure.NotFound()
+
+            val result = repo.deleteThread("sig", "a")
+
+            assertTrue(result is ApiResult.Success)
+            assertTrue(cachedIds("sig").isEmpty())
+        }
+
+    @Test
+    fun deleteThreadFailureKeepsTheRow() =
+        runBlocking {
+            api.recent = ApiResult.Success(listOf(thread("a")))
+            repo.refreshRecent()
+            api.deleted = ApiResult.Failure.Server(500)
+
+            val result = repo.deleteThread("sig", "a")
+
+            assertEquals(ApiResult.Failure.Server(500), result)
+            assertEquals(listOf("a"), cachedIds("sig"))
         }
 }

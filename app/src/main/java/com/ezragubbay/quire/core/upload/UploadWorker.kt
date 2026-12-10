@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.core.upload
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.ezragubbay.quire.core.database.UploadDao
@@ -74,8 +75,10 @@ class UploadWorker(
             } catch (e: IOException) {
                 transient(e.message ?: "Network error")
             } catch (e: Exception) {
-                // Unexpected (an undecodable body, a quirk): record it, never strand the row.
-                fail(e.message?.let { "Unexpected error: $it" } ?: "Unexpected error")
+                // Unexpected (an undecodable body, a quirk): record it, never strand the row. The exception text can
+                // carry response excerpts, so the row shows a fixed message and the detail goes to the log.
+                Log.w(TAG, "Unexpected upload error", e)
+                fail("Unexpected error")
             }
         }
 
@@ -207,10 +210,18 @@ class UploadWorker(
         val message = errorBody?.let { serverMessage(it) }
         return when {
             code == HTTP_UNAUTHORIZED -> fail("Signed out: pair this device again")
-            code == HTTP_NOT_FOUND ->
-                fail(
-                    if (isPost) "Course not found on the server" else "Upload not found on the server",
-                )
+            code == HTTP_NOT_FOUND && isPost -> fail("Course not found on the server")
+            code == HTTP_NOT_FOUND -> {
+                // The poll says the job is gone: forget it, so a retry POSTs the same key again.
+                mutate {
+                    it.copy(
+                        state = UploadEntity.FAILED,
+                        error = "Upload not found on the server",
+                        serverUploadId = null,
+                    )
+                }
+                Result.failure()
+            }
             code == HTTP_BAD_REQUEST || code == HTTP_TOO_LARGE ->
                 fail(
                     message ?: "The server rejected the file ($code)",
@@ -234,6 +245,7 @@ class UploadWorker(
 
     companion object {
         const val KEY_UPLOAD_ID = "uploadId"
+        private const val TAG = "QuireUpload"
         const val MAX_ATTEMPTS = 5
 
         /** Runs after which an accepted-but-unfinished server job is given up on (about 30 minutes of backoff). */

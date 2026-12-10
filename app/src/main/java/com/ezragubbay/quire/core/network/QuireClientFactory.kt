@@ -135,5 +135,6 @@ object QuireClientFactory {
         tokens: TokenProvider,
         events: SessionEvents,
         options: NetworkOptions,
-    ): QuireClient = QuireClient(api(okHttpClient(config, tokens, events, options)))
+        onMe: (MeResponse) -> Unit = {},
+    ): QuireClient = QuireClient(api(okHttpClient(config, tokens, events, options)), onMe)
 }

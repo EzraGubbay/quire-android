@@ -7,7 +7,6 @@ import com.ezragubbay.quire.core.database.CourseEntity
 import com.ezragubbay.quire.core.database.CourseFileEntity
 import com.ezragubbay.quire.core.database.CourseSessionEntity
 import com.ezragubbay.quire.core.database.NoteEntity
-import com.ezragubbay.quire.core.database.semesterKey
 import com.ezragubbay.quire.core.designsystem.theme.FileType
 import com.ezragubbay.quire.core.network.CourseCountsDto
 import com.ezragubbay.quire.core.network.CourseFileDto
@@ -25,7 +24,7 @@ fun fileTypeFromWire(label: String): FileType =
     FileType.entries.firstOrNull { it.name.equals(label, true) } ?: FileType.OTHER
 
 internal fun CourseSummaryDto.toEntity() =
-    CourseEntity(slug, id, name, code, semester, semesterKey(semester), type, fileCount)
+    CourseEntity(slug, id, name, code, semester, semesterKey?.sortKey ?: 0, type, fileCount)
 
 internal fun CourseCountsDto.toEntity(slug: String) =
     CourseCountsEntity(
@@ -53,6 +52,7 @@ internal fun CourseFileDto.toEntity(slug: String) =
         hasOriginal,
         hasMarkdown,
         updatedAt,
+        order,
     )
 
 internal fun NoteDto.toEntity(slug: String) =

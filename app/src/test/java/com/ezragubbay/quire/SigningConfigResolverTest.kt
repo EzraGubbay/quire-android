@@ -55,6 +55,22 @@ class SigningConfigResolverTest {
     }
 
     @Test
+    fun blankEnvVarFallsBackToProperties() {
+        val env = mapOf("QUIRE_KEY_ALIAS" to "")
+        val p = props(*fullEnv.map { it.key to it.value }.toTypedArray())
+        val r = SigningConfigResolver.resolve(env, p) as SigningResolution.Resolved
+        assertEquals("quire", r.keyAlias)
+    }
+
+    @Test
+    fun blankInBothIsMissing() {
+        val env = mapOf("QUIRE_KEY_ALIAS" to "")
+        val p = props(*(fullEnv + ("QUIRE_KEY_ALIAS" to " ")).map { it.key to it.value }.toTypedArray())
+        val r = SigningConfigResolver.resolve(env, p) as SigningResolution.Missing
+        assertEquals(listOf("QUIRE_KEY_ALIAS"), r.keys)
+    }
+
+    @Test
     fun envWinsOverPropertiesPerKeyAndPropertiesFillGaps() {
         val env = mapOf("QUIRE_KEYSTORE_FILE" to "/env.jks")
         val p =

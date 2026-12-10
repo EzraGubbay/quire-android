@@ -226,6 +226,7 @@ dependencies {
     implementation(libs.hilt.android)
     implementation(libs.markwon.core)
     implementation(libs.markwon.ext.latex)
+    implementation(libs.markwon.ext.tables)
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

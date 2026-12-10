@@ -60,6 +60,8 @@ sealed interface StageResult {
     data class Rejected(
         val displayName: String,
         val reason: UploadRejection,
+        /** The cap that was exceeded, for the two too-large reasons; 0 otherwise. */
+        val limitBytes: Long = 0,
     ) : StageResult
 }
 
@@ -70,6 +72,7 @@ sealed interface StageResult {
 class UploadStager(
     private val source: UriSource,
     private val paths: UploadPaths,
+    private val limits: () -> UploadLimits = { UploadLimits.FALLBACK },
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
     fun stage(
@@ -105,8 +108,10 @@ class UploadStager(
         val classified = UploadKind.classify(name, meta.mime, head.copyOf(read), tab)
         if (classified is Classified.Rejected) return StageResult.Rejected(name, classified.reason)
         classified as Classified.Accepted
-        val limit = UploadLimits.maxFor(classified.format)
-        if (meta.size != null && meta.size > limit) return StageResult.Rejected(name, tooLarge(classified.format))
+        val limit = limits().maxFor(classified.format)
+        if (meta.size != null && meta.size > limit) {
+            return StageResult.Rejected(name, tooLarge(classified.format), limit)
+        }
         val id = newId()
         val file = paths.staged(id)
         file.parentFile?.mkdirs()
@@ -126,7 +131,7 @@ class UploadStager(
             }
         if (rejection != null) {
             file.delete()
-            return StageResult.Rejected(name, rejection)
+            return StageResult.Rejected(name, rejection, if (size < 0) limit else 0)
         }
         return StageResult.Staged(
             id,

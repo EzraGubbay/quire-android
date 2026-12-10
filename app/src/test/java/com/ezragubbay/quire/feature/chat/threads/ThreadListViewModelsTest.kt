@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -60,6 +61,17 @@ class ThreadListViewModelsTest {
             return created
         }
 
+        var deleteResult: ApiResult<Unit> = ApiResult.Success(Unit)
+        val deleteCalls = mutableListOf<Pair<String, String>>()
+
+        override suspend fun deleteThread(
+            slug: String,
+            threadId: String,
+        ): ApiResult<Unit> {
+            deleteCalls += slug to threadId
+            return deleteResult
+        }
+
         override suspend fun defaultCourseSlug() = defaultCourse
     }
 
@@ -70,6 +82,9 @@ class ThreadListViewModelsTest {
 
     @After
     fun tearDown() = Dispatchers.resetMain()
+
+    /** Where deletes are committed: runs eagerly on the test scheduler, so a commit has finished when it returns. */
+    private fun TestScope.commitScope() = backgroundScope + UnconfinedTestDispatcher(testScheduler)
 
     private fun TestScope.latest(vm: ThreadListViewModel): () -> ThreadsUiState {
         var value: ThreadsUiState = vm.state.value
@@ -83,7 +98,7 @@ class ThreadListViewModelsTest {
     @Test
     fun loadingWhileNothingCachedAndRefreshing() =
         runTest {
-            val state = latest(ChatsViewModel(source))
+            val state = latest(ChatsViewModel(source, commitScope()))
             source.recent.emit(Loaded(emptyList(), SyncState.Refreshing))
             assertEquals(ThreadsUiState.Loading, state())
         }
@@ -91,7 +106,7 @@ class ThreadListViewModelsTest {
     @Test
     fun threadsAreShownNewestFirst() =
         runTest {
-            val state = latest(ChatsViewModel(source))
+            val state = latest(ChatsViewModel(source, commitScope()))
             val data =
                 listOf(
                     thread("old", updatedAt = "2026-11-01T00:00:00Z"),
@@ -106,7 +121,7 @@ class ThreadListViewModelsTest {
     @Test
     fun emptyAfterSuccessfulRefresh() =
         runTest {
-            val state = latest(ChatsViewModel(source))
+            val state = latest(ChatsViewModel(source, commitScope()))
             source.recent.emit(Loaded(emptyList(), SyncState.Synced))
             assertEquals(ThreadsUiState.Empty, state())
         }
@@ -114,7 +129,7 @@ class ThreadListViewModelsTest {
     @Test
     fun offlineWithCacheKeepsThreadsAndFlagsBanner() =
         runTest {
-            val state = latest(ChatsViewModel(source))
+            val state = latest(ChatsViewModel(source, commitScope()))
             source.recent.emit(Loaded(listOf(thread("a")), failed(offline = true)))
             val content = state() as ThreadsUiState.Content
             assertTrue(content.offline)
@@ -124,7 +139,7 @@ class ThreadListViewModelsTest {
     @Test
     fun serverErrorWithCacheIsNotOffline() =
         runTest {
-            val state = latest(ChatsViewModel(source))
+            val state = latest(ChatsViewModel(source, commitScope()))
             source.recent.emit(Loaded(listOf(thread("a")), failed(offline = false)))
             assertFalse((state() as ThreadsUiState.Content).offline)
         }
@@ -132,7 +147,7 @@ class ThreadListViewModelsTest {
     @Test
     fun failedWithNoCacheIsError() =
         runTest {
-            val state = latest(ChatsViewModel(source))
+            val state = latest(ChatsViewModel(source, commitScope()))
             source.recent.emit(Loaded(emptyList(), failed(offline = true)))
             assertEquals(ThreadsUiState.Error, state())
         }
@@ -140,7 +155,7 @@ class ThreadListViewModelsTest {
     @Test
     fun firstStartDoesNotRefreshButLaterStartsDo() =
         runTest {
-            val vm = ChatsViewModel(source)
+            val vm = ChatsViewModel(source, commitScope())
             vm.onStart()
             assertEquals(0, source.recentRefreshes)
             vm.onStart()
@@ -152,7 +167,7 @@ class ThreadListViewModelsTest {
     @Test
     fun newThreadFromChatsTabCreatesInDefaultCourseAndOpensIt() =
         runTest {
-            val vm = ChatsViewModel(source)
+            val vm = ChatsViewModel(source, commitScope())
             vm.newThread()
             assertEquals("alg", source.createdIn)
             assertEquals(ThreadsEvent.OpenConversation("alg", "new"), vm.events.first())
@@ -161,7 +176,7 @@ class ThreadListViewModelsTest {
     @Test
     fun newThreadFailureAndNoCourseReportCreateFailed() =
         runTest {
-            val vm = ChatsViewModel(source)
+            val vm = ChatsViewModel(source, commitScope())
             source.created = ApiResult.Failure.Network(IOException("down"))
             vm.newThread()
             assertEquals(ThreadsEvent.CreateFailed, vm.events.first())
@@ -176,7 +191,7 @@ class ThreadListViewModelsTest {
     @Test
     fun courseThreadsRefreshesAndCreatesInItsCourse() =
         runTest {
-            val vm = CourseThreadsViewModel(SavedStateHandle(mapOf("slug" to "sig")), source)
+            val vm = CourseThreadsViewModel(SavedStateHandle(mapOf("slug" to "sig")), source, commitScope())
             val state = latest(vm)
             source.course.emit(Loaded(listOf(thread("a")), SyncState.Synced))
             assertEquals(listOf("a"), (state() as ThreadsUiState.Content).threads.map { it.id })
@@ -184,5 +199,92 @@ class ThreadListViewModelsTest {
             assertEquals(listOf("sig"), source.courseRefreshes)
             vm.newThread()
             assertEquals("sig", source.createdIn)
+        }
+
+    @Test
+    fun deleteHidesTheThreadAtOnce_andEmitsDeleted() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            val state = latest(vm)
+            source.recent.emit(Loaded(listOf(thread("a"), thread("b")), SyncState.Synced))
+
+            vm.delete(thread("a"))
+
+            assertEquals(listOf("b"), (state() as ThreadsUiState.Content).threads.map { it.id })
+            assertEquals(ThreadsEvent.Deleted("a"), vm.events.first())
+            assertTrue(source.deleteCalls.isEmpty())
+        }
+
+    @Test
+    fun undoRestoresIt_withoutCallingTheServer() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            val state = latest(vm)
+            source.recent.emit(Loaded(listOf(thread("a"), thread("b")), SyncState.Synced))
+            vm.delete(thread("a"))
+
+            vm.undoDelete("a")
+            vm.commitDelete("a")
+
+            assertEquals(listOf("a", "b").toSet(), (state() as ThreadsUiState.Content).threads.map { it.id }.toSet())
+            assertTrue(source.deleteCalls.isEmpty())
+        }
+
+    @Test
+    fun commitCallsTheServerOnce_evenIfTriggeredTwice() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            val state = latest(vm)
+            source.recent.emit(Loaded(listOf(thread("a"), thread("b")), SyncState.Synced))
+            vm.delete(thread("a"))
+
+            vm.commitDelete("a")
+            vm.commitDelete("a")
+
+            assertEquals(listOf("sig" to "a"), source.deleteCalls)
+            // The cache dropped the row on success, so the list no longer carries it.
+            source.recent.emit(Loaded(listOf(thread("b")), SyncState.Synced))
+            assertEquals(listOf("b"), (state() as ThreadsUiState.Content).threads.map { it.id })
+        }
+
+    @Test
+    fun commitFailureBringsTheThreadBack_andReportsIt() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            val state = latest(vm)
+            source.recent.emit(Loaded(listOf(thread("a")), SyncState.Synced))
+            source.deleteResult = ApiResult.Failure.Server(500)
+            vm.delete(thread("a"))
+            assertEquals(ThreadsEvent.Deleted("a"), vm.events.first())
+
+            vm.commitDelete("a")
+
+            assertEquals(listOf("a"), (state() as ThreadsUiState.Content).threads.map { it.id })
+            assertEquals(ThreadsEvent.DeleteFailed, vm.events.first())
+        }
+
+    @Test
+    fun lastThreadDeleted_showsEmpty() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            val state = latest(vm)
+            source.recent.emit(Loaded(listOf(thread("a")), SyncState.Synced))
+
+            vm.delete(thread("a"))
+
+            assertEquals(ThreadsUiState.Empty, state())
+        }
+
+    @Test
+    fun pendingDeletesAreCommittedWhenTheListGoesAway() =
+        runTest {
+            val vm = ChatsViewModel(source, commitScope())
+            latest(vm)
+            source.recent.emit(Loaded(listOf(thread("a")), SyncState.Synced))
+            vm.delete(thread("a"))
+
+            vm.commitAllPending()
+
+            assertEquals(listOf("sig" to "a"), source.deleteCalls)
         }
 }

@@ -9,10 +9,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -175,13 +181,69 @@ class SessionRepositoryTest {
         }
 
     @Test
+    fun state_recoversFromATransientReadError_andWarmsTheToken() =
+        sessionTest {
+            val dataStore = store()
+            repo(dataStore).signInDefault()
+            val restored = repo(FlakyDataStore(dataStore, failures = 1))
+            advanceTimeBy(RETRY_WINDOW_MS)
+            runCurrent()
+            assertEquals(SessionState.SignedIn(SERVER, "ezra", "Pixel 9"), restored.state.value)
+            assertEquals(TOKEN, restored.tokenOrNull())
+        }
+
+    @Test
+    fun state_followsALaterSignIn_afterAReadError() =
+        sessionTest {
+            val repo = repo(FlakyDataStore(store(), failures = 1))
+            advanceTimeBy(RETRY_WINDOW_MS)
+            runCurrent()
+            repo.signInDefault()
+            advanceTimeBy(RETRY_WINDOW_MS)
+            runCurrent()
+            assertEquals(SessionState.SignedIn(SERVER, "ezra", "Pixel 9"), repo.state.value)
+        }
+
+    @Test
+    fun persistentReadErrors_areRetriedWithBackoff_notInATightLoop() =
+        sessionTest {
+            val flaky = FlakyDataStore(store(), failures = Int.MAX_VALUE)
+            val repo = repo(flaky)
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertTrue("reads=${flaky.reads}", flaky.reads in 2..5)
+            assertEquals(SessionState.SignedOut, repo.state.value)
+        }
+
+    @Test
     fun signedOutState_hasNoTokenInToString() {
         assertFalse(SessionState.SignedIn(SERVER, "ezra", "Pixel 9").toString().contains(TOKEN))
+    }
+
+    private class FlakyDataStore(
+        private val delegate: DataStore<Preferences>,
+        var failures: Int,
+    ) : DataStore<Preferences> {
+        var reads = 0
+
+        override val data: Flow<Preferences> =
+            flow {
+                reads++
+                if (failures > 0) {
+                    failures--
+                    throw IOException("read failed")
+                }
+                emitAll(delegate.data)
+            }
+
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
+            delegate.updateData(transform)
     }
 
     private companion object {
         const val SERVER = "https://quire.example.com"
         const val TOKEN = "tok-SECRET-1234567890"
+        const val RETRY_WINDOW_MS = 2_000L
         val TIMEOUT = 30.seconds
     }
 }

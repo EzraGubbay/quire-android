@@ -40,6 +40,38 @@ class QuireDatabaseMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate5To6_addsOrderToFiles() {
+        helper.createDatabase(TEST_DB, 5).use { old ->
+            old.execSQL(
+                "INSERT INTO courses (slug, id, name, code, semester, semesterKey, type, fileCount) " +
+                    "VALUES ('c1', 'id1', 'C1', NULL, NULL, 0, 'lecture', 1)",
+            )
+            old.execSQL(
+                "INSERT INTO files (fileId, courseSlug, title, type, sessionNumber, sessionTitle, folder, " +
+                    "pageCount, sizeBytes, hasPdf, hasOriginal, hasMarkdown, updatedAt) " +
+                    "VALUES ('f1', 'c1', 'T', 'lecture', NULL, NULL, NULL, NULL, 1, 1, 0, 0, 'x')",
+            )
+        }
+        val db = helper.runMigrationsAndValidate(TEST_DB, 6, true, MIGRATION_5_6)
+        db.query("SELECT `order` FROM files WHERE fileId = 'f1'").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate6To7_addsNoteBodies() {
+        helper.createDatabase(TEST_DB, 6).close()
+        val db = helper.runMigrationsAndValidate(TEST_DB, 7, true, MIGRATION_6_7)
+        db.query("SELECT COUNT(*) FROM note_bodies").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+        db.close()
+    }
+
     private companion object {
         const val TEST_DB = "migration-test"
     }

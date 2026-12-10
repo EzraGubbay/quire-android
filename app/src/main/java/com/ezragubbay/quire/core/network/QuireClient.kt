@@ -2,19 +2,21 @@ package com.ezragubbay.quire.core.network
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
+import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
 import java.io.IOException
 
 /** Typed entry point to the mobile API: every call returns an [ApiResult] and never throws. */
 class QuireClient(
     private val api: QuireApi,
+    private val onMe: (MeResponse) -> Unit = {},
 ) : BrowseApi {
     suspend fun pair(
         code: String,
         deviceName: String,
     ): ApiResult<PairResponse> = apiCall { api.pair(PairRequest(code, deviceName)) }
 
-    suspend fun me(): ApiResult<MeResponse> = apiCall { api.me() }
+    suspend fun me(): ApiResult<MeResponse> = apiCall { api.me() }.also { if (it is ApiResult.Success) onMe(it.value) }
 
     suspend fun revokeToken(): ApiResult<Unit> = apiCall { api.revokeToken() }
 
@@ -39,6 +41,24 @@ class QuireClient(
         slug: String,
         noteId: String,
     ): ApiResult<NoteDetailDto> = apiCall(requireBody = true) { api.note(slug, noteId) }
+
+    override suspend fun noteIfChanged(
+        slug: String,
+        noteId: String,
+        etag: String?,
+    ): ApiResult<NoteFetch> =
+        apiCall(requireBody = true) {
+            val raw = api.note(slug, noteId, etag)
+            when {
+                raw.code() == HTTP_NOT_MODIFIED -> Response.success<NoteFetch>(NoteFetch.NotModified)
+                raw.isSuccessful ->
+                    Response.success<NoteFetch>(
+                        raw.body()?.let { NoteFetch.Fresh(it, raw.headers()["ETag"]) },
+                        raw.raw(),
+                    )
+                else -> Response.error(raw.errorBody() ?: "".toResponseBody(null), raw.raw())
+            }
+        }
 }
 
 /**
@@ -82,6 +102,7 @@ private fun <T> Response<T>.errorEnvelope(): ErrorBody? =
         null
     }
 
+private const val HTTP_NOT_MODIFIED = 304
 private const val HTTP_BAD_REQUEST = 400
 private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_NOT_FOUND = 404

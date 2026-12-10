@@ -83,8 +83,12 @@ internal fun Loaded<List<Course>>.toUiState(): CoursesUiState =
                 groups =
                     data
                         .groupBy { it.semester?.trim()?.takeIf(String::isNotEmpty) }
-                        .toSortedMap(SemesterOrder)
-                        .map { (label, courses) -> SemesterGroup(label, semesterSlug(label), courses) },
+                        .entries
+                        .sortedWith(
+                            compareBy<Map.Entry<String?, List<Course>>> { it.key == null }
+                                .thenByDescending { entry -> entry.value.maxOf { it.semesterKey } }
+                                .thenBy(nullsLast()) { it.key },
+                        ).map { (label, courses) -> SemesterGroup(label, semesterSlug(label), courses) },
                 offline = showsOfflineBanner,
                 refreshing = state == SyncState.Refreshing,
             )
@@ -124,3 +128,13 @@ class CoursesViewModel
         /** Retry from the error state. */
         fun retry() = refresh()
     }
+
+/** Stable tag segment for a semester label (`Winter 2026` -> `winter-2026`); `other` when there is no label. */
+fun semesterSlug(label: String?): String =
+    label
+        ?.trim()
+        ?.lowercase()
+        ?.replace(Regex("[^\\p{L}\\p{N}]+"), "-")
+        ?.trim('-')
+        ?.takeIf { it.isNotEmpty() }
+        ?: "other"

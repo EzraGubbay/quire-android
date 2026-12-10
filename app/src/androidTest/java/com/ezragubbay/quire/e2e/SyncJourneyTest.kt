@@ -2,7 +2,10 @@ package com.ezragubbay.quire.e2e
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +22,7 @@ import androidx.work.WorkerParameters
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.ezragubbay.quire.MainActivity
+import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.database.DownloadEntity
 import com.ezragubbay.quire.core.database.QuireDatabase
 import com.ezragubbay.quire.core.download.DownloadWorkerFactory
@@ -166,16 +170,26 @@ class SyncJourneyTest {
 
     @Test
     fun syncNow_fromSettings_stampsLastSuccess() {
+        val never = ApplicationProvider.getApplicationContext<Context>().getString(R.string.settings_sync_never)
         enqueueCourses()
         launch()
         composeRule.onNodeWithTag("action-settings").performClick()
         awaitTag("action-sync-now")
+        // Precondition: nothing has synced yet, so the row reads "Never".
+        composeRule.onNodeWithTag("sync-last-success").performScrollTo().assert(hasText(never))
 
-        // 'Sync now' forces an immediate metadata refetch; a successful one stamps the last-success time.
-        enqueueCourses() // the forced refetch
+        // 'Sync now' forces an immediate metadata refetch. The full bundle (course list plus every cached course's
+        // responses, 404s included) lets the pass finish; a successful pass counts 404s as fine and stamps the
+        // time, so the row stops reading "Never".
+        enqueueSyncBundle()
         composeRule.onNodeWithTag("action-sync-now").performScrollTo().performClick()
-        awaitTag("sync-last-success")
-        composeRule.onNodeWithTag("sync-last-success").performScrollTo().assertIsDisplayed()
+        composeRule.waitUntil(TIMEOUT_MS) {
+            composeRule
+                .onAllNodes(hasTestTag("sync-last-success") and hasText(never))
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+        composeRule.onNodeWithTag("sync-last-success").performScrollTo().assert(!hasText(never))
     }
 
     // --- Periodic metadata sync: satisfied by QMOB-E7-S1 (#51) ----------------------------------

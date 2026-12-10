@@ -12,8 +12,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -29,6 +36,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.UUID
 
+@Suppress("LargeClass") // one flat list of behaviours sharing a fake source
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationViewModelTest {
     private class FakeSource(
@@ -40,11 +48,14 @@ class ConversationViewModelTest {
         val keys = mutableListOf<String>()
         var retriedLast = 0
         val reachable = MutableStateFlow(true)
+        var subscriptions = 0
+        var signals = 0
 
-        override fun observeReachable(
-            slug: String,
-            threadId: String,
-        ): Flow<Boolean> = reachable
+        override fun observeReachable(failures: Flow<Unit>): Flow<Boolean> =
+            merge(
+                reachable.onStart { subscriptions++ }.onCompletion { subscriptions-- },
+                failures.onEach { signals++ }.filter { false }.map { true },
+            )
 
         override fun observeMessages(
             slug: String,
@@ -219,6 +230,7 @@ class ConversationViewModelTest {
 
             val s3 = FakeSource(ApiResult.Success(listOf(msg("1", "user", "Q"), failedInternal())))
             val vm3 = vm(s3)
+            val tracker3 = launch { vm3.trackReachability() }
             advanceUntilIdle()
             s3.reachable.value = false
             advanceUntilIdle()
@@ -231,6 +243,7 @@ class ConversationViewModelTest {
             vm3.send("Live")
             advanceUntilIdle()
             assertFalse(vm3.state.value.historyRetryable)
+            tracker3.cancel()
         }
 
     @Test
@@ -650,6 +663,7 @@ class ConversationViewModelTest {
         runTest(dispatcher) {
             val source = FakeSource()
             val vm = vm(source)
+            val tracker = launch { vm.trackReachability() }
             advanceUntilIdle()
             assertFalse(vm.state.value.offline)
 
@@ -666,5 +680,66 @@ class ConversationViewModelTest {
             vm.send("Q")
             advanceUntilIdle()
             assertEquals(listOf("Q"), source.asked)
+            tracker.cancel()
+        }
+
+    @Test
+    fun reachability_notObservedUntilTracked() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            advanceUntilIdle()
+            assertEquals(0, source.subscriptions)
+
+            val job = launch { vm.trackReachability() }
+            advanceUntilIdle()
+            assertEquals(1, source.subscriptions)
+
+            job.cancel()
+            advanceUntilIdle()
+            assertEquals(0, source.subscriptions)
+        }
+
+    @Test
+    fun networkStreamError_signalsAProbe() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            val tracker = launch { vm.trackReachability() }
+            advanceUntilIdle()
+            vm.send("Q")
+            advanceUntilIdle()
+            source.stream.emit(ChatEvent.Error(ErrorCode.Internal, ChatEvent.KIND_NETWORK, "gone", retryable = true))
+            advanceUntilIdle()
+            assertEquals(1, source.signals)
+            tracker.cancel()
+        }
+
+    @Test
+    fun historyNetworkFailure_signalsAProbe() =
+        runTest(dispatcher) {
+            val source = FakeSource(ApiResult.Failure.Network(java.io.IOException("down")))
+            val vm = vm(source)
+            val tracker = launch { vm.trackReachability() }
+            advanceUntilIdle()
+            assertEquals(1, source.signals)
+            tracker.cancel()
+        }
+
+    @Test
+    fun budgetError_doesNotSignalAProbe() =
+        runTest(dispatcher) {
+            val source = FakeSource()
+            val vm = vm(source)
+            val tracker = launch { vm.trackReachability() }
+            advanceUntilIdle()
+            vm.send("Q")
+            advanceUntilIdle()
+            source.stream.emit(
+                ChatEvent.Error(ErrorCode.RateLimited, ChatEvent.KIND_BUDGET, "budget", retryable = false),
+            )
+            advanceUntilIdle()
+            assertEquals(0, source.signals)
+            tracker.cancel()
         }
 }

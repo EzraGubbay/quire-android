@@ -3,6 +3,7 @@ package com.ezragubbay.quire.feature.upload
 import androidx.annotation.StringRes
 import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.upload.EnqueueResult
+import com.ezragubbay.quire.core.upload.UploadLimits
 import com.ezragubbay.quire.core.upload.UploadRejection
 
 /** A one-shot note about a pick: a refused file, or a PDF that went to Documents instead of Notes. */
@@ -10,6 +11,7 @@ sealed interface UploadMessage {
     data class Rejected(
         val displayName: String,
         val reason: UploadRejection,
+        val limitBytes: Long = 0,
     ) : UploadMessage
 
     data class SavedToDocuments(
@@ -19,7 +21,7 @@ sealed interface UploadMessage {
 
 /** The messages an [EnqueueResult] calls for, refusals first. */
 fun EnqueueResult.messages(): List<UploadMessage> =
-    rejections.map { UploadMessage.Rejected(it.displayName, it.reason) } +
+    rejections.map { UploadMessage.Rejected(it.displayName, it.reason, it.limitBytes) } +
         savedToDocuments.map { UploadMessage.SavedToDocuments(it) }
 
 @StringRes
@@ -33,3 +35,22 @@ internal fun rejectionRes(reason: UploadRejection): Int =
         UploadRejection.EMPTY -> R.string.upload_reject_empty
         UploadRejection.UNREADABLE -> R.string.upload_reject_unreadable
     }
+
+private const val BYTES_PER_MB = 1024L * 1024
+
+/**
+ * The cap, in MB (MiB, as the text always said), to show for a too-large [reason]: the one the stager enforced, or the
+ * built-in fallback when none was recorded.
+ */
+internal fun uploadLimitMb(
+    reason: UploadRejection,
+    limitBytes: Long,
+): Int {
+    val bytes =
+        when {
+            limitBytes > 0 -> limitBytes
+            reason == UploadRejection.PDF_TOO_LARGE -> UploadLimits.FALLBACK.pdfMaxBytes
+            else -> UploadLimits.FALLBACK.markdownMaxBytes
+        }
+    return (bytes / BYTES_PER_MB).toInt()
+}

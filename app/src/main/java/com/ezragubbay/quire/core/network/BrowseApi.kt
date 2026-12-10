@@ -16,4 +16,24 @@ interface BrowseApi {
         slug: String,
         noteId: String,
     ): ApiResult<NoteDetailDto>
+
+    /**
+     * Conditional note fetch: sends [etag] as `If-None-Match` when non-null. A 304 is [NoteFetch.NotModified], a 200 is
+     * [NoteFetch.Fresh] with the response `ETag`.
+     */
+    suspend fun noteIfChanged(
+        slug: String,
+        noteId: String,
+        etag: String?,
+    ): ApiResult<NoteFetch>
+}
+
+/** Outcome of a conditional note fetch. */
+sealed interface NoteFetch {
+    data class Fresh(
+        val note: NoteDetailDto,
+        val etag: String?,
+    ) : NoteFetch
+
+    data object NotModified : NoteFetch
 }
