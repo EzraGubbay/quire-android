@@ -57,7 +57,29 @@ class OfflineSettingsStore(
             prefs[PINNED] = prefs[PINNED].orEmpty() - slug
             prefs[CAP_PAUSED] = prefs[CAP_PAUSED].orEmpty() - slug
             prefs[PENDING] = prefs[PENDING].orEmpty().filterNot { it.startsWith(slug + SEP) }.toSet()
+            prefs[STALE] = prefs[STALE].orEmpty().filterNot { it.startsWith(slug + SEP) }.toSet()
             prefs.remove(doneKey(slug))
+        }
+    }
+
+    /** File ids of [slug] whose changed copy could not be replaced yet (the cap blocked it); still held offline. */
+    suspend fun staleFiles(slug: String): Set<String> =
+        dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[STALE]
+            .orEmpty()
+            .filter { it.startsWith(slug + SEP) }
+            .map { it.removePrefix(slug + SEP) }
+            .toSet()
+
+    /** Replaces the course's stale entries with [ids]. */
+    suspend fun setStaleFiles(
+        slug: String,
+        ids: Set<String>,
+    ) {
+        dataStore.edit { prefs ->
+            val others = prefs[STALE].orEmpty().filterNot { it.startsWith(slug + SEP) }
+            prefs[STALE] = (others + ids.map { slug + SEP + it }).toSet()
         }
     }
 
@@ -67,6 +89,7 @@ class OfflineSettingsStore(
             prefs.remove(PINNED)
             prefs.remove(CAP_PAUSED)
             prefs.remove(PENDING)
+            prefs.remove(STALE)
             prefs
                 .asMap()
                 .keys
@@ -142,6 +165,7 @@ class OfflineSettingsStore(
         val NOTIFY = booleanPreferencesKey("offline_notify")
         val CAP_PAUSED = stringSetPreferencesKey("offline_cap_paused")
         val PENDING = stringSetPreferencesKey("offline_batch_pending")
+        val STALE = stringSetPreferencesKey("offline_stale")
 
         const val DONE_PREFIX = "offline_batch_done_"
 

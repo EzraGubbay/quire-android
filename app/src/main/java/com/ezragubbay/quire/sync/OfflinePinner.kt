@@ -75,7 +75,11 @@ class RoomPinStorage(
         files.getForCourse(slug).map { PinFile(it.fileId, it.updatedAt, it.hasPdf, it.sizeBytes) }
 
     override suspend fun held(slug: String) =
-        dao.getAll().filter { it.courseSlug == slug }.map { HeldDownload(it.fileId, it.state == DownloadEntity.FAILED) }
+        dao
+            .getAll()
+            .filter {
+                it.courseSlug == slug
+            }.map { HeldDownload(it.fileId, it.state == DownloadEntity.FAILED, it.progressBytes) }
 
     override suspend fun usedBytes() = downloads.storageBytes()
 
@@ -139,10 +143,23 @@ class OfflinePinner(
         slug: String,
         before: List<PinFile>,
     ) {
-        val diff = PinnedCourseDiff.compute(before, storage.files(slug), storage.held(slug))
-        // Removed files go, and so do the stale bytes of changed ones (an enqueue would keep a finished download).
-        (diff.removed + diff.changed.map { it.fileId }).forEach { storage.remove(it) }
-        val plan = AutoDownloadPolicy.plan(diff.toDownload, storage.usedBytes(), settings.current().capBytes)
+        val held = storage.held(slug)
+        val diff = PinnedCourseDiff.compute(before, storage.files(slug), held, settings.staleFiles(slug))
+        diff.removed.forEach { storage.remove(it) }
+        // Plan before touching changed files: a replacement frees its old copy's bytes, but if the cap blocks it the
+        // old copy stays (better than no offline copy) and is remembered as stale so a later pass retries it.
+        val changedIds = diff.changed.map { it.fileId }.toSet()
+        val credit = held.filter { it.fileId in changedIds }.associate { it.fileId to it.bytes }
+        val plan = AutoDownloadPolicy.plan(diff.toDownload, storage.usedBytes(), settings.current().capBytes, credit)
+        // An enqueue would keep a finished download, so the old copy of each allowed changed file goes just before.
+        plan.allowed.filter { it.fileId in changedIds }.forEach { storage.remove(it.fileId) }
+        settings.setStaleFiles(
+            slug,
+            plan.blocked
+                .map { it.fileId }
+                .filter { it in changedIds }
+                .toSet(),
+        )
         val wifi = wifiOnly()
         // Batch first: a download that settles instantly must find its batch already open.
         settings.startBatch(slug, plan.allowed.map { it.fileId })

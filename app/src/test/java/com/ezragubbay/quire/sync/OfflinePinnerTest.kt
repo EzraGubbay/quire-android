@@ -131,6 +131,35 @@ class OfflinePinnerTest {
     }
 
     @Test
+    fun changedFile_blockedByCap_keepsOldCopy_andIsReplacedOnceItFits() {
+        storage.files["a"] = listOf(file("chg", "t1", size = 10))
+        run { pinner.pin("a") }
+        storage.held["a"] = mutableListOf(HeldDownload("chg", bytes = 10))
+        storage.used.value = 10
+        storage.enqueued.clear()
+        storage.removed.clear()
+        val before = run { pinner.snapshot("a")!! }
+        storage.files["a"] = listOf(file("chg", "t2", size = 500))
+        run {
+            settings.setCapBytes(100)
+            pinner.afterRefresh("a", before)
+        }
+        assertTrue("old copy kept", storage.removed.isEmpty())
+        assertTrue(storage.enqueued.isEmpty())
+        assertEquals(setOf("a"), run { settings.current().capPausedSlugs })
+        assertEquals(setOf("chg"), run { settings.staleFiles("a") })
+
+        // Next pass sees an unchanged snapshot, but the stale marker still gets the file replaced once it fits.
+        run {
+            settings.setCapBytes(1000)
+            pinner.afterRefresh("a", pinner.snapshot("a")!!)
+        }
+        assertEquals(listOf("chg"), storage.removed)
+        assertEquals(listOf("chg"), storage.enqueued.map { it.second })
+        assertTrue(run { settings.staleFiles("a").isEmpty() })
+    }
+
+    @Test
     fun unpinnedCourse_isNotTouchedBySync() {
         storage.files["a"] = listOf(file("1"))
         assertNull(run { pinner.snapshot("a") })
