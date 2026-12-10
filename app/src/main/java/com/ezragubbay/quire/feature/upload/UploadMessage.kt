@@ -3,8 +3,12 @@ package com.ezragubbay.quire.feature.upload
 import androidx.annotation.StringRes
 import com.ezragubbay.quire.R
 import com.ezragubbay.quire.core.upload.EnqueueResult
+import com.ezragubbay.quire.core.upload.UploadItem
 import com.ezragubbay.quire.core.upload.UploadLimits
 import com.ezragubbay.quire.core.upload.UploadRejection
+import com.ezragubbay.quire.core.upload.UploadTarget
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /** A one-shot note about a pick: a refused file, or a PDF that went to Documents instead of Notes. */
 sealed interface UploadMessage {
@@ -23,6 +27,25 @@ sealed interface UploadMessage {
 fun EnqueueResult.messages(): List<UploadMessage> =
     rejections.map { UploadMessage.Rejected(it.displayName, it.reason, it.limitBytes) } +
         savedToDocuments.map { UploadMessage.SavedToDocuments(it) }
+
+/**
+ * Display names of uploads the server routed to Documents: ids seen as [UploadTarget.AUTO] that are later reported as
+ * [UploadTarget.DOCUMENT]. Each id emits once; AUTO to NOTE emits nothing, and ids that disappear are forgotten.
+ */
+fun Flow<List<UploadItem>>.routedToDocuments(): Flow<String> =
+    flow {
+        val pendingAuto = mutableSetOf<String>()
+        collect { items ->
+            pendingAuto.retainAll(items.map { it.id }.toSet())
+            for (item in items) {
+                when (item.target) {
+                    UploadTarget.AUTO -> pendingAuto += item.id
+                    UploadTarget.DOCUMENT -> if (pendingAuto.remove(item.id)) emit(item.displayName)
+                    UploadTarget.NOTE -> pendingAuto.remove(item.id)
+                }
+            }
+        }
+    }
 
 @StringRes
 internal fun rejectionRes(reason: UploadRejection): Int =
