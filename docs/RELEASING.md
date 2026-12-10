@@ -52,8 +52,10 @@ Create `keystore.properties` (git-ignored) with the four `QUIRE_*` keys above, t
 release: exactly one `.apk` asset, `applicationId` `com.ezragubbay.quire`, `versionName` equal to the tag without `v`,
 the same signing certificate as every earlier release (optionally pin it with `EXPECTED_CERT_SHA256`), and a
 `versionCode` strictly greater than all earlier releases. The pure rules live in
-`buildSrc/.../buildlogic/ReleaseChecks.kt` and are unit-tested by `ReleaseChecksTest` in the `unit-tests` CI job.
-Run it after each release, e.g. `scripts/check-release.sh v1.0.0-rc1`.
+`buildSrc/.../buildlogic/ReleaseChecks.kt` and are unit-tested by `ReleaseChecksTest`; the script itself is exercised
+end to end by `CheckReleaseScriptTest` against fake `gh`, `apkanalyzer` and `apksigner` tools. Both run in the
+`unit-tests` CI job. A tag that has no published release fails with "not found". Run it after each release, e.g.
+`scripts/check-release.sh v1.0.0-rc1`.
 
 ## In-app update prompt
 
