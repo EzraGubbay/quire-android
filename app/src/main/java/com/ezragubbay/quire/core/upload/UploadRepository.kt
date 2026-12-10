@@ -69,7 +69,7 @@ interface UploadQueue {
     suspend fun clearAll()
 }
 
-@Suppress("LongParameterList") // collaborators plus test seams (clock, ids, dispatcher), all defaulted
+@Suppress("LongParameterList", "TooManyFunctions") // test seams (clock, ids); one method per queue operation
 class UploadRepository(
     private val dao: UploadDao,
     private val scheduler: UploadScheduler,

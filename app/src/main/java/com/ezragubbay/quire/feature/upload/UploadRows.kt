@@ -114,7 +114,7 @@ fun UploadSection(
 }
 
 @Composable
-private fun UploadRow(
+internal fun UploadRow(
     item: UploadItem,
     onRetry: (String) -> Unit,
     onCancel: (String) -> Unit,

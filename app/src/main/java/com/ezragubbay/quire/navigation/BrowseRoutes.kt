@@ -44,3 +44,7 @@ data class ConversationRoute(
     val threadId: String,
     val documentTitle: String? = null,
 )
+
+/** The cross-course upload queue (pending and failed uploads); pushed over the shell from Downloads. */
+@Serializable
+data object UploadsRoute

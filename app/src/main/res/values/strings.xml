@@ -128,6 +128,9 @@
     <string name="share_result_title">Some files were not uploaded</string>
     <string name="share_done">Done</string>
     <string name="share_cancel">Cancel</string>
+    <string name="uploads_title">Uploads</string>
+    <string name="uploads_action">Uploads</string>
+    <string name="uploads_empty">Nothing is uploading</string>
     <string name="upload_saved_to_documents">%1$s: PDFs are saved to Documents</string>
     <string name="upload_reject_unsupported">%1$s: only PDF or Markdown files can be uploaded</string>
     <string name="upload_reject_not_pdf">%1$s is not a valid PDF</string>
