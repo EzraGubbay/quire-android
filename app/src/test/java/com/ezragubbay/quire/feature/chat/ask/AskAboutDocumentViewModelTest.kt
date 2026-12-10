@@ -7,6 +7,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -17,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -85,12 +88,36 @@ class AskAboutDocumentViewModelTest {
         }
 
     @Test
-    fun failureEmitsNoRequestAndAllowsAnotherAsk() =
+    fun networkFailure_emitsOfflineFailure() =
         runTest {
-            source.result = ApiResult.Failure.NotFound()
+            source.result = ApiResult.Failure.Network(IOException("down"))
             val vm = viewModel()
             vm.ask()
+            assertEquals(AskFailure.Offline, vm.failures.first())
+            assertEquals(1, source.calls.size)
+        }
+
+    @Test
+    fun serverAndNotFoundFailures_emitGenericFailure() =
+        runTest {
+            val vm = viewModel()
+            source.result = ApiResult.Failure.Server(500)
             vm.ask()
+            source.result = ApiResult.Failure.NotFound()
+            vm.ask()
+            assertEquals(listOf(AskFailure.Other, AskFailure.Other), vm.failures.take(2).toList())
+        }
+
+    @Test
+    fun failure_thenRetry_succeeds() =
+        runTest {
+            source.result = ApiResult.Failure.Server(503)
+            val vm = viewModel()
+            vm.ask()
+            assertEquals(AskFailure.Other, vm.failures.first())
+            source.result = ApiResult.Success(THREAD)
+            vm.ask()
+            assertEquals("t1", vm.requests.first().threadId)
             assertEquals(2, source.calls.size)
         }
 

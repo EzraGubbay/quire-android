@@ -178,6 +178,8 @@
     <string name="conversation_source_unavailable">Not available on mobile yet</string>
     <string name="conversation_doc_header">About: %1$s</string>
     <string name="viewer_ask">Ask</string>
+    <string name="viewer_ask_failed_offline">You\'re offline. Connect to ask about this document.</string>
+    <string name="viewer_ask_failed">Couldn\'t open the chat for this document. Try again.</string>
     <string name="viewer_back">Back</string>
     <string name="viewer_title">Document</string>
     <string name="viewer_jump">Go to page</string>
