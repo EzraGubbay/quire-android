@@ -292,6 +292,16 @@
     <string name="settings_push_test_not_registered">This device isn\'t registered yet</string>
     <string name="settings_push_test_rate_limited">Try again in a moment</string>
     <string name="settings_push_test_unreachable">Couldn\'t reach your server</string>
+    <string name="uploads_channel_name">Uploads</string>
+    <plurals name="uploads_progress_title">
+        <item quantity="one">Uploading %d file</item>
+        <item quantity="other">Uploading %d files</item>
+    </plurals>
+    <string name="uploads_progress_text">%1$s of %2$s</string>
+    <plurals name="uploads_progress_queued">
+        <item quantity="one">%d waiting</item>
+        <item quantity="other">%d waiting</item>
+    </plurals>
     <string name="downloads_channel_name">Downloads</string>
     <plurals name="downloads_progress_title">
         <item quantity="one">Downloading %d file</item>

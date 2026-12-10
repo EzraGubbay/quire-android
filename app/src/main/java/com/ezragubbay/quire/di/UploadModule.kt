@@ -5,9 +5,11 @@ import com.ezragubbay.quire.core.data.course.CourseRepository
 import com.ezragubbay.quire.core.database.UploadDao
 import com.ezragubbay.quire.core.network.UploadApi
 import com.ezragubbay.quire.core.upload.ContentResolverUriSource
+import com.ezragubbay.quire.core.upload.SystemUploadNotificationPoster
 import com.ezragubbay.quire.core.upload.UploadDeps
 import com.ezragubbay.quire.core.upload.UploadLimitsStore
 import com.ezragubbay.quire.core.upload.UploadPaths
+import com.ezragubbay.quire.core.upload.UploadProgressNotifier
 import com.ezragubbay.quire.core.upload.UploadQueue
 import com.ezragubbay.quire.core.upload.UploadRepository
 import com.ezragubbay.quire.core.upload.UploadScheduler
@@ -18,6 +20,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
 
 @Module
@@ -63,4 +66,12 @@ object UploadModule {
             paths,
             UploadStager(ContentResolverUriSource(context.contentResolver), paths, limits = { limits.limits.value }),
         )
+
+    @Provides
+    @Singleton
+    fun uploadProgressNotifier(
+        dao: UploadDao,
+        @ApplicationContext context: Context,
+        @ApplicationScope scope: CoroutineScope,
+    ) = UploadProgressNotifier(dao.observeAll(), SystemUploadNotificationPoster(context), scope)
 }
