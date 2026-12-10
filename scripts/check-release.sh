@@ -27,11 +27,16 @@ assets="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].na
   echo "FAIL: release $TAG not found in $REPO" >&2
   exit 1
 }
-apk_count=0
-while IFS= read -r a; do
-  [ -n "$a" ] || continue
-  case "$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')" in *.apk) apk_count=$((apk_count + 1)) ;; esac
-done <<<"$assets"
+# <newline-separated asset names> -> number of names ending in .apk (case-insensitive).
+count_apks() {
+  local n=0 a
+  while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    case "$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')" in *.apk) n=$((n + 1)) ;; esac
+  done <<<"$1"
+  echo "$n"
+}
+apk_count="$(count_apks "$assets")"
 if [ "$apk_count" -eq 1 ]; then ok "exactly one .apk asset"; else bad "expected exactly one .apk asset, found $apk_count"; fi
 [ "$apk_count" -ge 1 ] || exit 1
 
@@ -79,8 +84,16 @@ tags="$(gh release list --repo "$REPO" --limit 100 --json tagName --jq '.[].tagN
 max_prev=0
 while IFS= read -r prev; do
   [ -n "$prev" ] && [ "$prev" != "$TAG" ] || continue
-  apk_info "$prev" "$work/prev-$prev" || {
+  prev_assets="$(gh release view "$prev" --repo "$REPO" --json assets --jq '.assets[].name')" || {
+    bad "could not list assets of $prev"
+    continue
+  }
+  if [ "$(count_apks "$prev_assets")" -eq 0 ]; then
     echo "skip $prev (no apk)"
+    continue
+  fi
+  apk_info "$prev" "$work/prev-$prev" || {
+    bad "could not read the APK of $prev"
     continue
   }
   case "$A_CODE" in

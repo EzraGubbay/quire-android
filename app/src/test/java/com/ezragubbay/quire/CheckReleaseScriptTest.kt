@@ -66,6 +66,7 @@ class CheckReleaseScriptTest {
             """
             echo "apkanalyzer ${'$'}*" >> "${'$'}FAKE_CALLS"
             [ -f "${'$'}3" ] || exit 1
+            if grep -q '^broken${'$'}' "${'$'}3"; then exit 1; fi
             case "${'$'}2" in
               application-id) k=id ;;
               version-name) k=name ;;
@@ -218,6 +219,20 @@ class CheckReleaseScriptTest {
         val logged = calls.readLines().filter { it.isNotBlank() }
         assertTrue("the SDK tools ran", logged.isNotEmpty())
         assertTrue(logged.toString(), logged.all { it.endsWith(".apk") })
+    }
+
+    @Test
+    fun aPreviousReleaseWhoseApkCannotBeRead_fails() {
+        release("v1.1.0", "1.1.0", code = 3)
+        release("v1.0.5", "1.0.5", code = 2)
+        File(releases, "v1.0.5/assets/quire-v1.0.5.apk").appendText("broken\n")
+        release("v1.0.0", "1.0.0", code = 1)
+
+        val run = check("v1.1.0")
+
+        assertEquals(1, run.exit)
+        assertTrue(run.err, "could not read the APK of v1.0.5" in run.err)
+        assertTrue(run.out, "skip v1.0.5" !in run.out)
     }
 
     private companion object {
