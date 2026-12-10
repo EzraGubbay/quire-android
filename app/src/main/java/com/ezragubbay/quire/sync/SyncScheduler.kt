@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.sync
 
 import android.content.Context
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -37,16 +38,20 @@ object SyncPolicy {
 
 class WorkManagerSyncScheduler(
     private val context: Context,
+    private val workManager: (Context) -> WorkManager = WorkManager::getInstance,
 ) : SyncScheduler {
     /**
      * Null when WorkManager is not initialised (instrumented journeys that run under the Hilt test application and
-     * do not install a test WorkManager): scheduling is then a no-op instead of crashing the launch activity.
+     * do not install a test WorkManager): scheduling is then a no-op instead of crashing the launch activity. The
+     * skip is logged at debug, so a configuration regression (for example the `Configuration.Provider` removed) is
+     * visible in debug builds; release builds strip the log.
      */
     private val work: WorkManager?
         get() =
             try {
-                WorkManager.getInstance(context)
-            } catch (_: IllegalStateException) {
+                workManager(context)
+            } catch (e: IllegalStateException) {
+                Log.d(TAG, "WorkManager not initialised; sync scheduling skipped", e)
                 null
             }
 
@@ -84,5 +89,6 @@ class WorkManagerSyncScheduler(
 
     private companion object {
         const val BACKOFF_SECONDS = 30L
+        const val TAG = "QuireSync"
     }
 }

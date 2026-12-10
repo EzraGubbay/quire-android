@@ -1,6 +1,7 @@
 package com.ezragubbay.quire.sync
 
 import android.content.Context
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.NetworkType
@@ -14,6 +15,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
@@ -100,6 +102,20 @@ class SyncSchedulerTest {
         val infos = work.getWorkInfosForUniqueWork(SyncScheduler.STARTUP_NAME).get()
         assertEquals(1, infos.size)
         assertEquals(NetworkType.CONNECTED, infos.single().constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun uninitialisedWorkManager_isANoOp_andLogsWhy() {
+        ShadowLog.clear()
+        val uninitialised = WorkManagerSyncScheduler(context) { throw IllegalStateException("not initialised") }
+
+        uninitialised.apply(SyncSettings())
+        uninitialised.apply(SyncSettings(enabled = false))
+        uninitialised.syncSoon(wifiOnly = false)
+
+        val logs = ShadowLog.getLogsForTag("QuireSync")
+        assertTrue(logs.isNotEmpty())
+        assertTrue(logs.all { it.type == Log.DEBUG })
     }
 
     @Test
