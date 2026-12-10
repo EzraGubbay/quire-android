@@ -81,6 +81,7 @@ object UploadKind {
         mime: String?,
         head: ByteArray,
         tab: UploadTab,
+        serverPicksKind: Boolean = false,
     ): Classified {
         val name = displayName.orEmpty().lowercase()
         val type =
@@ -102,13 +103,24 @@ object UploadKind {
         if (format == UploadFormat.PDF && !head.startsWithPdfMagic()) {
             return Classified.Rejected(UploadRejection.NOT_A_PDF)
         }
-        return when {
+        return route(format, tab, serverPicksKind)
+    }
+
+    private fun route(
+        format: UploadFormat,
+        tab: UploadTab,
+        serverPicksKind: Boolean,
+    ): Classified.Accepted =
+        when {
+            // The server (contract 1.10.0+) decides where a Notes-tab pick goes; the format checks still applied.
+            serverPicksKind && tab == UploadTab.NOTES ->
+                Classified.Accepted(format, UploadTarget.AUTO, savedToDocuments = false)
+            // The branches below are the pre-1.10.0 fallback: the client decides.
             format == UploadFormat.PDF ->
                 Classified.Accepted(format, UploadTarget.DOCUMENT, savedToDocuments = tab == UploadTab.NOTES)
             tab == UploadTab.NOTES -> Classified.Accepted(format, UploadTarget.NOTE, savedToDocuments = false)
             else -> Classified.Accepted(format, UploadTarget.DOCUMENT, savedToDocuments = false)
         }
-    }
 
     private fun ByteArray.startsWithPdfMagic() =
         size >= PDF_MAGIC.size && PDF_MAGIC.indices.all { this[it] == PDF_MAGIC[it] }
