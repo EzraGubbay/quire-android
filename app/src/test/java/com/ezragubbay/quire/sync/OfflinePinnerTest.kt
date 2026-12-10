@@ -160,6 +160,35 @@ class OfflinePinnerTest {
     }
 
     @Test
+    fun forgetMissing_unpinsAndRemovesDownloads_ofVanishedCourses() {
+        storage.files["a"] = listOf(file("1"), file("2"))
+        storage.files["b"] = listOf(file("9"))
+        run {
+            pinner.pin("a")
+            pinner.pin("b")
+            settings.setCapPaused("a", true)
+            pinner.forgetMissing(listOf("b", "plain"))
+        }
+        assertEquals(setOf("b"), run { settings.current().pinned })
+        assertEquals(setOf("1", "2"), storage.removed.toSet())
+        assertTrue(run { settings.current().capPausedSlugs.isEmpty() })
+    }
+
+    @Test
+    fun forgetMissing_emptyList_isANoOp_andUnpinnedVanishedCourseIsUntouched() {
+        storage.files["a"] = listOf(file("1"))
+        storage.held["x"] = mutableListOf(HeldDownload("plain"))
+        run {
+            pinner.pin("a")
+            pinner.forgetMissing(emptyList())
+            assertEquals(setOf("a"), settings.current().pinned)
+            pinner.forgetMissing(listOf("a"))
+        }
+        assertTrue(storage.removed.isEmpty())
+        assertEquals(setOf("a"), run { settings.current().pinned })
+    }
+
+    @Test
     fun unpinnedCourse_isNotTouchedBySync() {
         storage.files["a"] = listOf(file("1"))
         assertNull(run { pinner.snapshot("a") })

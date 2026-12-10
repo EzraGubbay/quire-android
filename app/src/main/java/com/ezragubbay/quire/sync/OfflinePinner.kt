@@ -37,6 +37,12 @@ interface PinnedSync {
         before: List<PinFile>,
     )
 
+    /**
+     * Called after a successful course-list refresh with the slugs the server still lists: pinned courses outside
+     * it were deleted on the server and lose their pin and downloads.
+     */
+    suspend fun forgetMissing(present: Collection<String>) {}
+
     object None : PinnedSync {
         override suspend fun snapshot(slug: String): List<PinFile>? = null
 
@@ -127,6 +133,12 @@ class OfflinePinner(
     ) {
         settings.removePin(slug)
         if (removeFiles) storage.held(slug).forEach { storage.remove(it.fileId) }
+    }
+
+    override suspend fun forgetMissing(present: Collection<String>) {
+        // An empty list is likelier a server hiccup than every course being deleted: never wipe all pins on it.
+        if (present.isEmpty()) return
+        (settings.current().pinned - present.toSet()).forEach { unpin(it, removeFiles = true) }
     }
 
     override suspend fun snapshot(slug: String): List<PinFile>? =
