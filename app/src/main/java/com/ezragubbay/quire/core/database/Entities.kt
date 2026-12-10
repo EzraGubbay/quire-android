@@ -162,7 +162,7 @@ data class ThreadEntity(
 data class UploadEntity(
     @PrimaryKey val id: String,
     val courseSlug: String,
-    /** `document` or `note`: the server's `kind` query value. */
+    /** `document`, `note` or `auto` (a Notes-tab pick the server routes; replaced by its answer). */
     val target: String,
     /** `pdf` or `markdown`. */
     val format: String,

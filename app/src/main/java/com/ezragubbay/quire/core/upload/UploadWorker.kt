@@ -113,7 +113,14 @@ class UploadWorker(
                 val response = post(row, file)
                 if (!response.isSuccessful) return classify(response.code(), response.errorBody(), isPost = true)
                 val job = response.body() ?: return transient("Empty response")
-                mutate { it.copy(serverUploadId = job.uploadId, state = UploadEntity.PROCESSING, error = null) }
+                mutate {
+                    it.copy(
+                        serverUploadId = job.uploadId,
+                        state = UploadEntity.PROCESSING,
+                        error = null,
+                        target = adoptServerKind(it.target, job.kind),
+                    )
+                }
                 settle(job)?.let { return it }
                 job.uploadId
             }
@@ -132,7 +139,8 @@ class UploadWorker(
                 deps.api.create(
                     row.courseSlug,
                     row.id,
-                    row.target,
+                    row.target.takeUnless { it == UploadTarget.AUTO.wire },
+                    true.takeIf { row.target == UploadTarget.AUTO.wire },
                     row.displayName,
                     ProgressRequestBody(
                         file,
@@ -271,4 +279,18 @@ private fun serverMessage(body: ResponseBody): String? =
         }
     } catch (_: Exception) {
         null
+    }
+
+/**
+ * A row staged as [UploadTarget.AUTO] takes the kind the server reported (`document` or `note`), so the UI places it
+ * and a later retry sends that same decision as `kind`. Any other row, or an unknown/absent kind, is left alone.
+ */
+private fun adoptServerKind(
+    current: String,
+    serverKind: String?,
+): String =
+    if (current == UploadTarget.AUTO.wire && serverKind in listOf(UploadTarget.DOCUMENT.wire, UploadTarget.NOTE.wire)) {
+        serverKind.orEmpty()
+    } else {
+        current
     }

@@ -125,6 +125,9 @@ object NetworkModule {
                     allowCleartextLocal = BuildConfig.ALLOW_CLEARTEXT_LOCAL,
                     debugLogging = BuildConfig.DEBUG,
                 ),
-            onMe = { me -> uploadLimits.update(me.limits) },
+            onMe = { me ->
+                uploadLimits.update(me.limits)
+                uploadLimits.updateApiVersion(me.apiVersion)
+            },
         )
 }

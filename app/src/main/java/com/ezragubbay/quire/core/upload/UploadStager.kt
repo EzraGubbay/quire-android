@@ -73,6 +73,7 @@ class UploadStager(
     private val source: UriSource,
     private val paths: UploadPaths,
     private val limits: () -> UploadLimits = { UploadLimits.FALLBACK },
+    private val serverPicksKind: () -> Boolean = { false },
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
     fun stage(
@@ -105,7 +106,7 @@ class UploadStager(
         val head = ByteArray(HEAD_BYTES)
         val read = input.readUpTo(head)
         input.reset()
-        val classified = UploadKind.classify(name, meta.mime, head.copyOf(read), tab)
+        val classified = UploadKind.classify(name, meta.mime, head.copyOf(read), tab, serverPicksKind())
         if (classified is Classified.Rejected) return StageResult.Rejected(name, classified.reason)
         classified as Classified.Accepted
         val limit = limits().maxFor(classified.format)

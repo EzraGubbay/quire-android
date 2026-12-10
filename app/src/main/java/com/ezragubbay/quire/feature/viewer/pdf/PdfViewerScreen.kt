@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -454,20 +455,23 @@ private fun JumpDialog(
 
 /** The download state indicator plus the toggle (idle -> running -> done, or failed with retry). */
 @Composable
-private fun DownloadActions(
+internal fun DownloadActions(
     state: DownloadState,
     onToggle: () -> Unit,
 ) {
     val removing = DownloadToggle.actionFor(state) == ToggleAction.Remove
-    DownloadStateIndicator(state)
-    IconButton(onClick = onToggle, modifier = Modifier.testTag("viewer-download-toggle")) {
-        Icon(
-            if (removing) Icons.Filled.Close else Icons.Filled.Add,
-            contentDescription =
-                stringResource(
-                    if (removing) R.string.viewer_remove_download else R.string.viewer_download,
-                ),
-        )
+    // One tagged container, so tests can tell this indicator from the same tags used by a list row.
+    Row(Modifier.testTag("viewer-download-actions"), verticalAlignment = Alignment.CenterVertically) {
+        DownloadStateIndicator(state)
+        IconButton(onClick = onToggle, modifier = Modifier.testTag("viewer-download-toggle")) {
+            Icon(
+                if (removing) Icons.Filled.Close else Icons.Filled.Add,
+                contentDescription =
+                    stringResource(
+                        if (removing) R.string.viewer_remove_download else R.string.viewer_download,
+                    ),
+            )
+        }
     }
 }
 

@@ -106,4 +106,41 @@ class NoteRepositoryTest {
             assertEquals(listOf<String?>(null), api.sentEtags)
             assertNull(repo.observe("n1").first())
         }
+
+    @Test
+    fun aNotModifiedWhoseRowVanished_refetchesTheBody() =
+        runBlocking {
+            api.noteFetches = listOf(fresh(), ApiResult.Success(NoteFetch.NotModified), fresh())
+            repo.refresh("c1", "n1")
+            api.beforeNoteReturn = { if (api.sentEtags.size == 2) db.noteBodyDao().delete("n1") }
+
+            assertNull(repo.refresh("c1", "n1"))
+
+            assertEquals(listOf(null, "\"v1\"", null), api.sentEtags)
+            assertEquals("# Hi", repo.observe("n1").first()?.markdown)
+        }
+
+    @Test
+    fun aNotModifiedWithNoCache_refetchesTheBody() =
+        runBlocking {
+            api.noteFetches = listOf(ApiResult.Success(NoteFetch.NotModified), fresh())
+
+            assertNull(repo.refresh("c1", "n1"))
+
+            assertEquals(listOf<String?>(null, null), api.sentEtags)
+            assertEquals("# Hi", repo.observe("n1").first()?.markdown)
+        }
+
+    @Test
+    fun aNotModifiedTwiceWithNoRow_failsInsteadOfLoadingForever() =
+        runBlocking {
+            api.noteFetches = listOf(ApiResult.Success(NoteFetch.NotModified))
+
+            val failure = repo.refresh("c1", "n1")
+
+            assertTrue(failure is ApiResult.Failure.Server)
+            assertEquals(304, (failure as ApiResult.Failure.Server).httpCode)
+            assertEquals(2, api.sentEtags.size)
+            assertNull(repo.observe("n1").first())
+        }
 }

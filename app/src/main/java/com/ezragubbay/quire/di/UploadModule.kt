@@ -61,6 +61,11 @@ object UploadModule {
             dao,
             scheduler,
             paths,
-            UploadStager(ContentResolverUriSource(context.contentResolver), paths, limits = { limits.limits.value }),
+            UploadStager(
+                ContentResolverUriSource(context.contentResolver),
+                paths,
+                limits = { limits.limits.value },
+                serverPicksKind = { limits.serverPicksKind.value },
+            ),
         )
 }
