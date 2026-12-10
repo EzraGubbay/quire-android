@@ -183,6 +183,67 @@ class ShareViewModelTest {
         }
 
     @Test
+    fun dismissWhilePreparing_cancelsWhatWasQueued_andOpensNothing() =
+        runTest {
+            val vm = ShareViewModel(queue, source)
+            val state = latest(vm)
+            val slugs = opened(vm)
+            source.flow.emit(synced("a"))
+            vm.onShare(files("x.pdf", "y.md"))
+            val gate = CompletableDeferred<Unit>()
+            queue.enqueueGates += gate
+            vm.choose("a")
+            vm.dismiss()
+            queue.nextResult = EnqueueResult(listOf("1", "2"), emptyList(), emptyList())
+            gate.complete(Unit)
+            assertEquals(listOf("1", "2"), queue.cancelled)
+            assertTrue(slugs.isEmpty())
+            assertEquals(ShareUiState.Hidden, state())
+        }
+
+    @Test
+    fun dismissWhilePreparing_withRejections_staysHidden() =
+        runTest {
+            val vm = ShareViewModel(queue, source)
+            val state = latest(vm)
+            source.flow.emit(synced("a"))
+            vm.onShare(files("x.pdf", "y.png"))
+            val gate = CompletableDeferred<Unit>()
+            queue.enqueueGates += gate
+            vm.choose("a")
+            vm.dismiss()
+            queue.nextResult =
+                EnqueueResult(listOf("1"), listOf(UploadRejected("y.png", UploadRejection.UNSUPPORTED)), emptyList())
+            gate.complete(Unit)
+            assertEquals(ShareUiState.Hidden, state())
+            assertEquals(listOf("1"), queue.cancelled)
+        }
+
+    @Test
+    fun newShareWhilePreparing_takesTheSheet_andKeepsTheEarlierUpload() =
+        runTest {
+            val vm = ShareViewModel(queue, source)
+            val state = latest(vm)
+            val slugs = opened(vm)
+            source.flow.emit(synced("a", "b"))
+            vm.onShare(files("old.pdf"))
+            val gate = CompletableDeferred<Unit>()
+            queue.enqueueGates += gate
+            vm.choose("a")
+            val fresh = files("new.pdf")
+            vm.onShare(fresh)
+            assertEquals(1, (state() as ShareUiState.Picking).fileCount)
+            queue.nextResult = EnqueueResult(listOf("1"), emptyList(), emptyList())
+            gate.complete(Unit)
+            assertTrue(state() is ShareUiState.Picking)
+            assertTrue(queue.cancelled.isEmpty())
+            assertTrue(slugs.isEmpty())
+            vm.choose("b")
+            assertEquals(fresh.uris, queue.enqueued.last().third)
+            assertEquals(listOf("b"), slugs)
+        }
+
+    @Test
     fun newShareReplacesOld_andDismissHides() =
         runTest {
             val vm = ShareViewModel(queue, source)

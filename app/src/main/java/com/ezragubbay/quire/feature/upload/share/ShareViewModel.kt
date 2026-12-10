@@ -67,6 +67,16 @@ class ShareViewModel
             ) : Phase
         }
 
+        /**
+         * One course choice being staged. A dismiss abandons it (its queued uploads are cancelled); a new share
+         * detaches it.
+         */
+        private class Attempt {
+            var abandoned = false
+        }
+
+        private var attempt: Attempt? = null
+
         private val pendingFiles = MutableStateFlow<SharedFiles?>(null)
         private val phase = MutableStateFlow<Phase>(Phase.Picking)
         private var refreshedForShare = false
@@ -92,8 +102,13 @@ class ShareViewModel
             loaded: Loaded<List<Course>>,
         ) = ShareUiState.Picking(files.uris.size, loaded.data, loaded.showsLoading)
 
-        /** A new share replaces any pending one. */
+        /**
+         * A new share replaces any pending one and takes the sheet at once, in Picking. A choice still being staged for
+         * the earlier share is detached, not cancelled: its uploads continue (they show in the course's Uploads list)
+         * but it never touches the sheet or navigates.
+         */
         fun onShare(files: SharedFiles) {
+            attempt = null
             refreshedForShare = false
             phase.value = Phase.Picking
             pendingFiles.value = files
@@ -119,8 +134,15 @@ class ShareViewModel
             val files = pendingFiles.value ?: return
             if (phase.value != Phase.Picking) return
             phase.value = Phase.Preparing
+            val mine = Attempt().also { attempt = it }
             viewModelScope.launch {
                 val result = uploads.enqueue(slug, UploadTab.FILES, files.uris)
+                if (attempt !== mine) {
+                    // Dismissed or replaced while staging: staging itself cannot be cancelled, so undo what it queued.
+                    if (mine.abandoned) result.enqueuedIds.forEach { uploads.cancel(it) }
+                    return@launch
+                }
+                attempt = null
                 val messages = result.messages()
                 if (messages.isEmpty()) {
                     clear()
@@ -138,9 +160,18 @@ class ShareViewModel
             if (slug != null) openCourseEvents.trySend(slug)
         }
 
-        fun dismiss() = clear()
+        /**
+         * Closes the sheet. When files are still being staged this abandons that attempt: once staging returns, what it
+         * queued is cancelled and nothing navigates or shows a result. (A view model cleared mid-prepare, for example
+         * the activity finishing, keeps its uploads: that is unchanged.)
+         */
+        fun dismiss() {
+            attempt?.abandoned = true
+            clear()
+        }
 
         private fun clear() {
+            attempt = null
             pendingFiles.value = null
             phase.value = Phase.Picking
         }
