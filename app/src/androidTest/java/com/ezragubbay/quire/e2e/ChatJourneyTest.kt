@@ -106,7 +106,8 @@ class ChatJourneyTest {
         object : ExternalResource() {
             override fun before() {
                 server.serveFixture("threads", CHAT_THREADS_RECENT) // GET /threads
-                server.serveFixture("courses/$COURSE_SLUG/threads", CHAT_THREADS_COURSE) // GET /courses/{course}/threads
+                // GET /courses/{course}/threads
+                server.serveFixture("courses/$COURSE_SLUG/threads", CHAT_THREADS_COURSE)
             }
         }
 
