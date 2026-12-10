@@ -29,7 +29,7 @@ import retrofit2.Call
 
 /** Covers the real reachability probe (`GET /me`) behind [RepositoryConversationSource]. */
 class RepositoryConversationSourceTest {
-    private val NEVER = MutableSharedFlow<Unit>()
+    private val noFailures = MutableSharedFlow<Unit>()
 
     private lateinit var server: MockWebServer
     private lateinit var source: RepositoryConversationSource
@@ -61,7 +61,7 @@ class RepositoryConversationSourceTest {
     fun meOk_isReachable() =
         runBlocking {
             server.enqueue(fixtureResponse("getMe.200.json"))
-            assertTrue(source.observeReachable(NEVER).first())
+            assertTrue(source.observeReachable(noFailures).first())
             assertEquals("/api/mobile/v1/me", server.takeRequest().path)
         }
 
@@ -69,14 +69,14 @@ class RepositoryConversationSourceTest {
     fun unauthorized_isStillReachable() =
         runBlocking {
             server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
-            assertTrue(source.observeReachable(NEVER).first())
+            assertTrue(source.observeReachable(noFailures).first())
         }
 
     @Test
     fun serverDown_isUnreachable() =
         runBlocking {
             server.shutdown()
-            assertFalse(source.observeReachable(NEVER).first())
+            assertFalse(source.observeReachable(noFailures).first())
         }
 
     private object NoStream : ChatStreamApi {

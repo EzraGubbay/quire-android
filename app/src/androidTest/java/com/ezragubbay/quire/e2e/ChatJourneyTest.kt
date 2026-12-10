@@ -431,8 +431,8 @@ class ChatJourneyTest {
         enqueueCourses()
         server.enqueueFixture(CHAT_THREADS_RECENT)
         server.enqueueFixture(CHAT_MESSAGES_HISTORY)
-        // The reachability probe pings `/me` (answered out-of-band), so it no longer consumes this
-        // thread's queued responses. After shutdown the probe's next `/me` ping fails → VM goes offline.
+        // Reachability is probed on failure, not on a timer: with the server gone but the device still
+        // online, the failed send is the signal; the `/me` probe then fails and the VM goes offline.
         launch()
         openChatsTab()
         awaitTag("thread-list")
@@ -441,6 +441,8 @@ class ChatJourneyTest {
 
         // Going offline disables the composer and shows a banner (questions cannot be sent offline).
         server.server.shutdown()
+        composeRule.onNodeWithTag("chat-input").performTextInput("What is convolution?")
+        composeRule.onNodeWithTag("action-send").performClick()
         awaitTag("chat-offline-banner")
         composeRule.onNodeWithTag("chat-offline-banner").assertIsDisplayed()
     }

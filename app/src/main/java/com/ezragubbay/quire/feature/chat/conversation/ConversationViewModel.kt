@@ -174,6 +174,7 @@ internal interface ConversationSourceModule {
     fun conversationSource(impl: RepositoryConversationSource): ConversationSource
 }
 
+@Suppress("TooManyFunctions") // one small method per user action; splitting would scatter the state
 @HiltViewModel
 class ConversationViewModel
     @Inject

@@ -36,6 +36,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.UUID
 
+@Suppress("LargeClass") // one flat list of behaviours sharing a fake source
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationViewModelTest {
     private class FakeSource(
