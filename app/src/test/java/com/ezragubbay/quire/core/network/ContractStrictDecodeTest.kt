@@ -257,7 +257,9 @@ class ContractStrictDecodeTest {
         val PENDING_ERROR_CODES = emptySet<String>()
 
         /** Server fixtures for endpoints the app does not call yet (file name to reason). */
-        val NOT_CONSUMED: Map<String, String> = emptyMap()
+        val NOT_CONSUMED: Map<String, String> =
+            listOf("getChanges.200.page.json", "getChanges.200.reset.json")
+                .associateWith { "GET /changes is not called yet; change-feed sync is #195" }
 
         val STREAM_KEYS =
             mapOf(
